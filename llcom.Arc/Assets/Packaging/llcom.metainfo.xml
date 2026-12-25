@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.chenxuu.llcom</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0 AND LGPL-3.0-or-later AND MPL-2.0 AND MIT</project_license>
+  <name>LLCOM</name>
+  <summary>Debug serial port with Lua scripts</summary>
+  <description>
+    <p>Serial port debugger that can run Lua scripts to automate serial communication and data processing.</p>
+    <p>能跑 Lua 脚本的开源串口调试工具。</p>
+  </description>
+  <launchable type="desktop-id">llcom.desktop</launchable>
+  <url type="homepage">https://github.com/chenxuuu/llcom</url>
+  <url type="bugtracker">https://github.com/chenxuuu/llcom/issues</url>
+  <url type="vcs-browser">https://github.com/chenxuuu/llcom</url>
+  <developer id="org.chenxuu">
+    <name>晨旭</name>
+  </developer>
+  <categories>
+    <category>Development</category>
+    <category>Utility</category>
+  </categories>
+  <releases>
+    <release version="1.1.4.2" date="2026-12-25"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

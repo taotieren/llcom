@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=LLCOM
+Name[zh_CN]=LLCOM 串口调试工具
+GenericName=Serial Port Debugger
+Comment=Debug serial port with Lua scripts
+Comment[zh_CN]=能跑 Lua 脚本的开源串口调试工具
+Exec=llcom
+Icon=llcom
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=llcom

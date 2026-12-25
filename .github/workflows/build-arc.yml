@@ -1,0 +1,190 @@
+name: build-arc
+
+on:
+  push:
+    paths:
+      - "llcom.Arc.sln"
+      - "llcom.Arc/**"
+      - "tests/**"
+      - "scripts/publish-arc.sh"
+      - ".github/workflows/build-arc.yml"
+      - "scripts/package-arc-*.sh"
+  pull_request:
+    paths:
+      - "llcom.Arc.sln"
+      - "llcom.Arc/**"
+      - "tests/**"
+      - "scripts/publish-arc.sh"
+      - ".github/workflows/build-arc.yml"
+      - "scripts/package-arc-*.sh"
+  workflow_dispatch:
+
+# 构建 job 仅保留最小读权限，tag 发布 job 单独提升为 contents: write。
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+            artifact: llcom_arc_linux_x64
+          - os: macos-latest
+            rid: osx-arm64
+            artifact: llcom_arc_osx_arm64
+          - os: windows-latest
+            rid: win-x64
+            artifact: llcom_arc_win_x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore llcom.Arc/llcom.Arc.csproj
+
+      - name: Build
+        run: dotnet build llcom.Arc/llcom.Arc.csproj --no-restore --configuration Release
+
+      # --check 会真实加载 libusb；干净 ubuntu runner 需先安装系统 libusb-1.0-0。
+      # macOS 由打包脚本放入 libusb-1.0.0.dylib，Windows 由 NuGet 自带 dll，无需额外安装。
+      - name: Install libusb-1.0-0 for Linux check
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0
+
+      - name: Check
+        run: dotnet run --project llcom.Arc/llcom.Arc.csproj --configuration Release --no-build -- --check
+
+      - name: Publish and verify external assets
+        shell: bash
+        run: |
+          RID=${{ matrix.rid }} ZIP_NAME=${{ matrix.artifact }}.zip bash scripts/publish-arc.sh
+          # --check 使用独立用户数据目录，避免 settings.json/settings.json.bakup 污染发布目录。
+          CHECK_PROFILE="$(mktemp -d)"
+          trap 'rm -rf "$CHECK_PROFILE"' EXIT
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            CHECK_PROFILE="$(cygpath -m "$CHECK_PROFILE")"
+            LLCOM_PROFILE_PATH="$CHECK_PROFILE" ./dist/llcom/llcom.exe --check
+          else
+            LLCOM_PROFILE_PATH="$CHECK_PROFILE" ./dist/llcom/llcom --check
+          fi
+          if compgen -G "dist/llcom/settings.json*" >/dev/null; then
+            echo "ERROR: --check polluted publish directory with settings.json*" >&2
+            exit 1
+          fi
+          # publish-arc.sh 默认把 zip 放在 temp/，复制到发布目录以便随 Artifact 上传并在 tag 时汇总
+          if [[ -f "temp/${{ matrix.artifact }}.zip" ]]; then
+            cp "temp/${{ matrix.artifact }}.zip" dist/llcom/
+          fi
+
+      - name: Package Linux (tar.gz, deb, rpm)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          sudo apt-get update && sudo apt-get install -y rpm
+          bash scripts/package-arc-linux.sh
+          dpkg-deb --info temp/llcom_arc_linux_x64.deb
+          dpkg-deb --contents temp/llcom_arc_linux_x64.deb
+          rpm -qp --info temp/llcom_arc_linux_x64.rpm
+          rpm -qp --requires temp/llcom_arc_linux_x64.rpm
+          rpm -qplv temp/llcom_arc_linux_x64.rpm
+          # 校验包内无运行期配置与无关平台元数据、不占用共享 hicolor 目录、文件属主为 root:root。
+          DEB_UNEXPECTED="$(dpkg-deb --contents temp/llcom_arc_linux_x64.deb | grep -E 'settings\.json|libusb-1\.0-.*\.dll|llcom\.icns' || true)"
+          if [[ -n "$DEB_UNEXPECTED" ]]; then
+            echo "ERROR: deb contains runtime settings or unrelated platform files" >&2
+            exit 1
+          fi
+          RPM_UNEXPECTED="$(rpm -qpl temp/llcom_arc_linux_x64.rpm | grep -E 'settings\.json|libusb-1\.0-.*\.dll|llcom\.icns|^/usr/share/icons/hicolor$' || true)"
+          if [[ -n "$RPM_UNEXPECTED" ]]; then
+            echo "ERROR: rpm contains runtime settings, unrelated platform files, or shared hicolor dir" >&2
+            exit 1
+          fi
+          ICON_COUNT="$(rpm -qpl temp/llcom_arc_linux_x64.rpm | grep -c '^/usr/share/icons/hicolor/.*/apps/llcom\.png$' || true)"
+          if [[ "${ICON_COUNT:-0}" -ne 6 ]]; then
+            echo "ERROR: rpm should list 6 hicolor llcom.png icons, got ${ICON_COUNT:-0}" >&2
+            exit 1
+          fi
+          NON_ROOT="$(rpm -qplv temp/llcom_arc_linux_x64.rpm | grep -E '^[-dlcbps]' | awk '{print $3":"$4}' | grep -v '^root:root$' || true)"
+          if [[ -n "$NON_ROOT" ]]; then
+            echo "ERROR: rpm contains non-root owner: $NON_ROOT" >&2
+            exit 1
+          fi
+          cp temp/llcom_arc_linux_x64.{tar.gz,deb,rpm} dist/llcom/
+
+      - name: Package macOS (dmg, pkg)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          bash scripts/package-arc-macos.sh
+          PKG_FILES="$(pkgutil --payload-files temp/llcom_arc_osx_arm64.pkg)"
+          if ! grep -q 'llcom.app/Contents/Info.plist' <<< "$PKG_FILES"; then
+            echo "ERROR: pkg payload should contain llcom.app/Contents/Info.plist" >&2
+            exit 1
+          fi
+          if ! grep -q 'llcom.app/Contents/MacOS/libusb-1.0.0.dylib' <<< "$PKG_FILES"; then
+            echo "ERROR: pkg payload should contain llcom.app/Contents/MacOS/libusb-1.0.0.dylib" >&2
+            exit 1
+          fi
+          PKG_UNEXPECTED="$(grep -E 'settings\.json|libusb-1\.0-.*\.dll' <<< "$PKG_FILES" || true)"
+          if [[ -n "$PKG_UNEXPECTED" ]]; then
+            echo "ERROR: pkg contains runtime settings or Windows DLLs" >&2
+            exit 1
+          fi
+          PKG_EXPAND="$(mktemp -d)"
+          trap 'rm -rf "$PKG_EXPAND"' EXIT
+          pkgutil --expand-full temp/llcom_arc_osx_arm64.pkg "$PKG_EXPAND"
+          INFO_PLIST="$(find "$PKG_EXPAND" -path '*/llcom.app/Contents/Info.plist' -print -quit)"
+          if [[ -z "$INFO_PLIST" ]]; then
+            echo "ERROR: expanded pkg does not contain llcom.app/Contents/Info.plist" >&2
+            exit 1
+          fi
+          plutil -lint "$INFO_PLIST"
+          if ! grep -q '<string>15.0</string>' "$INFO_PLIST"; then
+            echo "ERROR: Info.plist LSMinimumSystemVersion should be 15.0" >&2
+            exit 1
+          fi
+          cp temp/llcom_arc_osx_arm64.{dmg,pkg} dist/llcom/
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/llcom/
+
+      - name: Test
+        run: dotnet test tests/llcom.Arc.Tests/llcom.Arc.Tests.csproj --configuration Release
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: llcom_arc_*
+          path: release-artifacts
+          merge-multiple: false
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          files: |
+            release-artifacts/*/*.zip
+            release-artifacts/*/*.tar.gz
+            release-artifacts/*/*.deb
+            release-artifacts/*/*.rpm
+            release-artifacts/*/*.dmg
+            release-artifacts/*/*.pkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
