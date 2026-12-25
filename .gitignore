@@ -333,3 +333,12 @@ ASALocalRun/
 serial_monitor_rs/target/
 serial_monitor_rs/Cargo.lock
 **/*.rs.bk
+
+# llcom.Arc single-file publish output
+/dist/
+/llcom.exe
+.reflect_tmp/
+/temp/
+
+# IDE workspace data
+/.codebuddy/
