@@ -8,17 +8,27 @@ OUT_DIR="${1:-$ROOT/dist/llcom}"
 RID="${RID:-}"
 if [[ -z "$RID" ]]; then
   case "$(uname -s)" in
-    Linux) RID="linux-x64" ;;
+    Linux)
+      case "$(uname -m)" in
+        aarch64|arm64) RID="linux-arm64" ;;
+        *) RID="linux-x64" ;;
+      esac
+      ;;
     Darwin)
       case "$(uname -m)" in
         arm64) RID="osx-arm64" ;;
         *) RID="osx-x64" ;;
       esac
       ;;
+    # Windows 下默认 win-x64；win-arm64 由 RID 环境变量显式指定（支持交叉发布）。
     MINGW*|MSYS*|CYGWIN*) RID="win-x64" ;;
     *) echo "Unsupported OS; set RID explicitly" >&2; exit 1 ;;
   esac
 fi
+case "$RID" in
+  linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64) ;;
+  *) echo "Unsupported RID: $RID (expected linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64)" >&2; exit 1 ;;
+esac
 
 # ZIP_NAME 仅允许简单文件名，避免路径分隔符造成路径穿越；留空则使用默认包名。
 if [[ -n "${ZIP_NAME:-}" ]]; then
@@ -195,7 +205,6 @@ REQUIRED_ASSETS=(
   "user_script_recv_convert/绘制曲线.lua" "user_script_recv_convert/default.lua"
   "Languages/en-US.json" "Languages/zh-CN.json"
   "LICENSE" "THIRD-PARTY-NOTICES.txt" "反馈网址.txt"
-  "libusb-1.0-x64.dll" "libusb-1.0-x86.dll"
   "llcom.desktop" "llcom.metainfo.xml"
   "icons/llcom.ico" "icons/llcom.icns" "icons/llcom.png"
   "icons/16x16.png" "icons/32x32.png" "icons/48x48.png"
@@ -226,14 +235,14 @@ trap 'rm -rf "$ZIP_VIEW"' EXIT
 cp -a "$OUT_DIR/." "$ZIP_VIEW/"
 case "$RID" in
   win-*)
-    rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" "$ZIP_VIEW/icons/llcom.icns"
+    rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom"
     ;;
   linux-*)
-    rm -f "$ZIP_VIEW/libusb-1.0-x64.dll" "$ZIP_VIEW/libusb-1.0-x86.dll" "$ZIP_VIEW/icons/llcom.icns"
+    rm -f "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom.exe"
     ;;
   osx-*)
-    rm -f "$ZIP_VIEW/libusb-1.0-x64.dll" "$ZIP_VIEW/libusb-1.0-x86.dll" \
-      "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml"
+    rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" \
+      "$ZIP_VIEW/icons/llcom.ico" "$ZIP_VIEW/llcom.exe"
     ;;
 esac
 

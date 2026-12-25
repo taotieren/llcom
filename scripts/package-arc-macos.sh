@@ -15,6 +15,18 @@ fi
 IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH _ <<< "${VERSION%%-*}"
 SHORT_VERSION="${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}"
 
+RID="${RID:-}"
+if [[ -z "$RID" ]]; then
+  case "$(uname -m)" in
+    arm64) RID="osx-arm64" ;;
+    *) RID="osx-x64" ;;
+  esac
+fi
+case "$RID" in
+  osx-arm64|osx-x64) ;;
+  *) echo "Unsupported macOS RID: $RID (expected osx-arm64|osx-x64)" >&2; exit 1 ;;
+esac
+
 if [[ ! -f "$DIST_DIR/llcom" ]]; then
   echo "Missing executable: $DIST_DIR/llcom" >&2
   exit 1
@@ -34,9 +46,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # 可执行文件与外置资源放在 Contents/MacOS，与发布目录保持一致；
 # App 图标单独放在 Contents/Resources；过滤 Windows/Linux 专用元数据。
 cp -a "$DIST_DIR/." "$APP/Contents/MacOS/"
-rm -f "$APP/Contents/MacOS/libusb-1.0-x64.dll" "$APP/Contents/MacOS/libusb-1.0-x86.dll" \
-  "$APP/Contents/MacOS/llcom.desktop" "$APP/Contents/MacOS/llcom.metainfo.xml" \
-  "$APP/Contents/MacOS/icons/llcom.ico"
+rm -f "$APP/Contents/MacOS/llcom.desktop" "$APP/Contents/MacOS/llcom.metainfo.xml" \
+  "$APP/Contents/MacOS/icons/llcom.ico" "$APP/Contents/MacOS/llcom.exe"
 cp -a "$DIST_DIR/icons/llcom.icns" "$APP/Contents/Resources/llcom.icns"
 
 # LibUsbDotNet 3.0.102-alpha 的 macOS native resolver 请求 libusb-1.0.0.dylib，
@@ -46,18 +57,13 @@ cp -a "$DIST_DIR/icons/llcom.icns" "$APP/Contents/Resources/llcom.icns"
 # 同时保留 libusb-1.0.dylib 原名称兼容。
 LIBUSB_VERSION="$(awk -F'"' '/<PackageReference Include="LibUsbDotNet"/{print $4; exit}' "$ROOT/llcom.Arc/llcom.Arc.csproj")"
 NUGET_CACHE="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
-case "$(uname -m)" in
-  arm64) LIBUSB_RID="osx-arm64" ;;
-  *) LIBUSB_RID="osx-x64" ;;
-esac
+# 严格按目标 RID 从 NuGet runtimes 取对应架构的 dylib，避免交叉发布时混入错误架构。
 LIBUSB_SRC="${LIBUSB_DYLIB:-}"
 if [[ -z "$LIBUSB_SRC" ]]; then
   for candidate in \
+    "$NUGET_CACHE/libusbdotnet/$LIBUSB_VERSION/runtimes/$RID/native/libusb-1.0.dylib" \
     "$DIST_DIR/libusb-1.0.dylib" \
-    "$DIST_DIR/libusb-1.0.0.dylib" \
-    "$NUGET_CACHE/libusbdotnet/$LIBUSB_VERSION/runtimes/$LIBUSB_RID/native/libusb-1.0.dylib" \
-    "$NUGET_CACHE/libusbdotnet/$LIBUSB_VERSION/runtimes/osx-arm64/native/libusb-1.0.dylib" \
-    "$NUGET_CACHE/libusbdotnet/$LIBUSB_VERSION/runtimes/osx-x64/native/libusb-1.0.dylib"
+    "$DIST_DIR/libusb-1.0.0.dylib"
   do
     if [[ -f "$candidate" ]]; then
       LIBUSB_SRC="$candidate"
@@ -66,7 +72,7 @@ if [[ -z "$LIBUSB_SRC" ]]; then
   done
 fi
 if [[ -z "$LIBUSB_SRC" || ! -f "$LIBUSB_SRC" ]]; then
-  echo "Missing libusb-1.0.dylib (restore LibUsbDotNet $LIBUSB_VERSION or set LIBUSB_DYLIB)" >&2
+  echo "Missing $RID libusb-1.0.dylib (restore LibUsbDotNet $LIBUSB_VERSION for $RID or set LIBUSB_DYLIB)" >&2
   exit 1
 fi
 cp -f "$LIBUSB_SRC" "$APP/Contents/MacOS/libusb-1.0.0.dylib"
@@ -113,8 +119,9 @@ if [[ "$(uname -s)" == "Darwin" ]] && command -v plutil >/dev/null 2>&1; then
   plutil -lint "$APP/Contents/Info.plist"
 fi
 
-DMG_FILE="$OUT_DIR/llcom_arc_osx_arm64.dmg"
-PKG_FILE="$OUT_DIR/llcom_arc_osx_arm64.pkg"
+ARTIFACT_RID="${RID//-/_}"
+DMG_FILE="$OUT_DIR/llcom_arc_${ARTIFACT_RID}.dmg"
+PKG_FILE="$OUT_DIR/llcom_arc_${ARTIFACT_RID}.pkg"
 
 rm -f "$DMG_FILE" "$PKG_FILE"
 hdiutil create -volname LLCOM -srcfolder "$APP" -ov -format UDZO "$DMG_FILE"

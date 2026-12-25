@@ -110,8 +110,8 @@ public sealed class PublishArtifactNameTests
 
         Assert.Contains("APP=\"$WORK/llcom.app\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("llcom_arc_osx_arm64.app", script, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_osx_arm64.dmg", script, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_osx_arm64.pkg", script, StringComparison.Ordinal);
+        Assert.Contains("DMG_FILE=\"$OUT_DIR/llcom_arc_${ARTIFACT_RID}.dmg\"", script, StringComparison.Ordinal);
+        Assert.Contains("PKG_FILE=\"$OUT_DIR/llcom_arc_${ARTIFACT_RID}.pkg\"", script, StringComparison.Ordinal);
     }
 
     private static string ReadRepoFile(string relativePath) =>

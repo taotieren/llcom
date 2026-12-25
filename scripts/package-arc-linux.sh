@@ -10,6 +10,24 @@ if [[ -z "$VERSION" ]]; then
   echo "Unable to read <Version> from $ROOT/llcom.Arc/llcom.Arc.csproj (set VERSION to override)" >&2
   exit 1
 fi
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.]+)?$ ]]; then
+  echo "Invalid VERSION: $VERSION" >&2
+  exit 1
+fi
+
+RID="${RID:-}"
+if [[ -z "$RID" ]]; then
+  case "$(uname -m)" in
+    aarch64|arm64) RID="linux-arm64" ;;
+    *) RID="linux-x64" ;;
+  esac
+fi
+case "$RID" in
+  linux-x64)  PKG_ARCH="amd64"; FILE_ARCH="x64" ;;
+  linux-arm64) PKG_ARCH="arm64"; FILE_ARCH="arm64" ;;
+  *) echo "Unsupported Linux RID: $RID (expected linux-x64|linux-arm64)" >&2; exit 1 ;;
+esac
+ARTIFACT="llcom_arc_linux_${FILE_ARCH}"
 
 if [[ ! -x "$DIST_DIR/llcom" ]]; then
   echo "Missing executable: $DIST_DIR/llcom" >&2
@@ -38,23 +56,34 @@ mkdir -p "$OUT_DIR"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Linux 包内不需要 Windows libusb DLL 与 macOS icns；同时规范化文件权限避免构建 umask 泄漏。
+# Linux 包内不需要 macOS icns 或 Windows 可执行文件；同时规范化文件权限避免构建 umask 泄漏。
 prune_linux_payload() {
   local dir="$1"
-  rm -f "$dir/libusb-1.0-x64.dll" "$dir/libusb-1.0-x86.dll" "$dir/icons/llcom.icns"
+  rm -f "$dir/icons/llcom.icns" "$dir/llcom.exe"
   find "$dir" -type d -exec chmod 755 {} +
   find "$dir" -type f -exec chmod 644 {} +
   chmod 755 "$dir/llcom"
 }
 
-TAR_FILE="$OUT_DIR/llcom_arc_linux_x64.tar.gz"
-DEB_FILE="$OUT_DIR/llcom_arc_linux_x64.deb"
-RPM_FILE="$OUT_DIR/llcom_arc_linux_x64.rpm"
+# 让 AppStream <release version> 与 csproj <Version> 保持同步（版本单一来源）。
+sync_metainfo_version() {
+  local xml="$1"
+  [[ -f "$xml" ]] || return 0
+  awk -v ver="$VERSION" '
+    { gsub(/<release version="[^"]*"/, "<release version=\"" ver "\""); print }
+  ' "$xml" > "$xml.tmp"
+  mv -f "$xml.tmp" "$xml"
+}
+
+TAR_FILE="$OUT_DIR/${ARTIFACT}.tar.gz"
+DEB_FILE="$OUT_DIR/${ARTIFACT}.deb"
+RPM_FILE="$OUT_DIR/${ARTIFACT}.rpm"
 
 # 1) 便携 tar.gz：压缩包根目录直接为发布内容（与 RID 过滤后的 Linux zip 一致）。
 TAR_STAGE="$WORK/tar-stage"
 cp -a "$DIST_DIR/." "$TAR_STAGE/"
 prune_linux_payload "$TAR_STAGE"
+sync_metainfo_version "$TAR_STAGE/llcom.metainfo.xml"
 rm -f "$TAR_FILE"
 (cd "$TAR_STAGE" && tar -czf "$TAR_FILE" .)
 
@@ -71,7 +100,7 @@ mkdir -p "$DEB_STAGE/DEBIAN" "$DEB_STAGE/usr/bin" "$DEB_STAGE/usr/lib" \
 cat > "$DEB_STAGE/DEBIAN/control" <<EOF
 Package: llcom
 Version: $VERSION
-Architecture: amd64
+Architecture: $PKG_ARCH
 Maintainer: 晨旭 <chenxuuu@gmail.com>
 Depends: dotnet-runtime-11.0, libusb-1.0-0
 Section: devel
@@ -94,6 +123,7 @@ prune_linux_payload "$DEB_STAGE/usr/lib/llcom"
 
 cp -a "$DIST_DIR/llcom.desktop" "$DEB_STAGE/usr/share/applications/llcom.desktop"
 cp -a "$DIST_DIR/llcom.metainfo.xml" "$DEB_STAGE/usr/share/metainfo/llcom.metainfo.xml"
+sync_metainfo_version "$DEB_STAGE/usr/share/metainfo/llcom.metainfo.xml"
 
 for size in 16 32 48 64 128; do
   install -Dm644 "$DIST_DIR/icons/${size}x${size}.png" \
@@ -127,6 +157,7 @@ RPM_TOP="$WORK/rpm"
 mkdir -p "$RPM_TOP/BUILD" "$RPM_TOP/RPMS" "$RPM_TOP/SOURCES" "$RPM_TOP/SPECS" "$RPM_TOP/SRPMS"
 cp -a "$DIST_DIR" "$RPM_TOP/SOURCES/llcom"
 prune_linux_payload "$RPM_TOP/SOURCES/llcom"
+sync_metainfo_version "$RPM_TOP/SOURCES/llcom/llcom.metainfo.xml"
 cat > "$RPM_TOP/SOURCES/llcom-wrapper" <<'EOF'
 #!/bin/sh
 exec /usr/lib/llcom/llcom "$@"
@@ -139,6 +170,7 @@ cat > "$RPM_TOP/SPECS/llcom.spec" <<EOF
 Name:           llcom
 Version:        $VERSION
 Release:        1
+BuildArch:      $PKG_ARCH
 License:        Apache-2.0 AND LGPL-3.0-or-later AND MPL-2.0 AND MIT
 Summary:        Debug serial port with Lua scripts
 URL:            https://github.com/chenxuuu/llcom

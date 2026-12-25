@@ -11,8 +11,11 @@ public sealed class CrossPlatformArtifactsTests
     private static readonly (string Os, string Rid, string Artifact)[] Platforms =
     [
         ("ubuntu-latest", "linux-x64", "llcom_arc_linux_x64"),
+        ("ubuntu-24.04-arm", "linux-arm64", "llcom_arc_linux_arm64"),
         ("macos-latest", "osx-arm64", "llcom_arc_osx_arm64"),
+        ("macos-15-intel", "osx-x64", "llcom_arc_osx_x64"),
         ("windows-latest", "win-x64", "llcom_arc_win_x64"),
+        ("windows-latest", "win-arm64", "llcom_arc_win_arm64"),
     ];
 
     [Fact]
@@ -44,10 +47,12 @@ public sealed class CrossPlatformArtifactsTests
         var step = GetStepBlock(workflow, "      - name: Publish and verify external assets");
 
         Assert.Contains("shell: bash", step, StringComparison.Ordinal);
+        Assert.Contains("RUN_CHECK: ${{ matrix.check != false }}", step, StringComparison.Ordinal);
         Assert.Contains(
             "RID=${{ matrix.rid }} ZIP_NAME=${{ matrix.artifact }}.zip bash scripts/publish-arc.sh",
             step,
             StringComparison.Ordinal);
+        Assert.Contains("if [[ \"${RUN_CHECK}\" == \"true\" ]]; then", step, StringComparison.Ordinal);
         Assert.Contains("if [[ \"${{ runner.os }}\" == \"Windows\" ]]; then", step, StringComparison.Ordinal);
         Assert.Contains("./dist/llcom/llcom.exe --check", step, StringComparison.Ordinal);
         Assert.Contains("./dist/llcom/llcom --check", step, StringComparison.Ordinal);
@@ -96,7 +101,7 @@ public sealed class CrossPlatformArtifactsTests
         Assert.Contains("uses: softprops/action-gh-release@v2", releaseJob, StringComparison.Ordinal);
         Assert.Contains("draft: false", releaseJob, StringComparison.Ordinal);
         Assert.Contains("files: |", releaseJob, StringComparison.Ordinal);
-        foreach (var extension in new[] { "*.zip", "*.tar.gz", "*.deb", "*.rpm", "*.dmg", "*.pkg" })
+        foreach (var extension in new[] { "*.zip", "*.tar.gz", "*.deb", "*.rpm", "*.dmg", "*.pkg", "*.exe" })
         {
             Assert.Contains(extension, releaseJob, StringComparison.Ordinal);
         }
@@ -177,6 +182,47 @@ public sealed class CrossPlatformArtifactsTests
         Assert.Contains("permissions:\n  contents: read", workflow, StringComparison.Ordinal);
         Assert.Contains("permissions:", releaseJob, StringComparison.Ordinal);
         Assert.Contains("contents: write", releaseJob, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TagPush_TriggersWorkflow_AndValidatesVersionAgainstCsproj()
+    {
+        var workflow = ReadWorkflow();
+        var push = GetTriggerBlock(workflow, "  push:");
+        var tagCheck = GetStepBlock(workflow, "      - name: Verify tag matches csproj Version");
+
+        Assert.Contains("tags:", push, StringComparison.Ordinal);
+        Assert.Contains("- \"v*\"", push, StringComparison.Ordinal);
+        Assert.Contains("- \"[0-9]*\"", push, StringComparison.Ordinal);
+        Assert.Contains("不评估 paths", push, StringComparison.Ordinal);
+        Assert.Contains("if: startsWith(github.ref, 'refs/tags/')", tagCheck, StringComparison.Ordinal);
+        Assert.Contains("TAG_VERSION=\"${GITHUB_REF_NAME#v}\"", tagCheck, StringComparison.Ordinal);
+        Assert.Contains("/<Version>/{print $3; exit}", tagCheck, StringComparison.Ordinal);
+        Assert.Contains("llcom.Arc/llcom.Arc.csproj", tagCheck, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PackageSteps_AreRidDriven_IncludingWindowsInstaller()
+    {
+        var workflow = ReadWorkflow();
+        var linux = GetStepBlock(workflow, "      - name: Package Linux (tar.gz, deb, rpm)");
+        var macos = GetStepBlock(workflow, "      - name: Package macOS (dmg, pkg)");
+        var windows = GetStepBlock(workflow, "      - name: Package Windows (per-user NSIS installer)");
+
+        Assert.Contains("if: startsWith(matrix.rid, 'linux-')", linux, StringComparison.Ordinal);
+        Assert.Contains("RID=${{ matrix.rid }} bash scripts/package-arc-linux.sh", linux, StringComparison.Ordinal);
+        Assert.Contains("temp/${{ matrix.artifact }}.deb", linux, StringComparison.Ordinal);
+        Assert.Contains("temp/${{ matrix.artifact }}.rpm", linux, StringComparison.Ordinal);
+
+        Assert.Contains("if: startsWith(matrix.rid, 'osx-')", macos, StringComparison.Ordinal);
+        Assert.Contains("RID=${{ matrix.rid }} bash scripts/package-arc-macos.sh", macos, StringComparison.Ordinal);
+        Assert.Contains("temp/${{ matrix.artifact }}.pkg", macos, StringComparison.Ordinal);
+
+        Assert.Contains("if: startsWith(matrix.rid, 'win-')", windows, StringComparison.Ordinal);
+        Assert.Contains("shell: pwsh", windows, StringComparison.Ordinal);
+        Assert.Contains("scripts/package-arc-windows.ps1 -Rid ${{ matrix.rid }}", windows, StringComparison.Ordinal);
+        Assert.Contains("'${{ matrix.artifact }}.exe'", windows, StringComparison.Ordinal);
+        Assert.Contains("Copy-Item -LiteralPath $installer -Destination 'dist/llcom/' -Force", windows, StringComparison.Ordinal);
     }
 
     private static string ReadWorkflow() =>

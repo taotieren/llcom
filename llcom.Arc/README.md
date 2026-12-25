@@ -10,7 +10,7 @@
 - 串口抽象：`System.IO.Ports`
 - 已验证：Linux x64 下 `dotnet restore`、Debug/Release `dotnet build` 与短时启动测试成功
 - 设计目标：Windows / macOS / Linux 共用同一套 UI 与核心服务代码
-- CI：`.github/workflows/build-arc.yml` 覆盖 Linux / macOS / Windows
+- CI：`.github/workflows/build-arc.yml` 覆盖 `linux-x64` / `linux-arm64` / `osx-arm64` / `osx-x64` / `win-x64` / `win-arm64` 六套 RID 矩阵
 
 ## 运行前置条件（.NET 11 运行时）
 
@@ -62,25 +62,25 @@ dist/llcom/llcom
 
 由于仓库根目录已有 `llcom/` 旧版源码目录，脚本不再创建根目录入口链接，直接运行 `dist/llcom/llcom`（Windows 下为 `dist/llcom/llcom.exe`）。
 
-发布目录中只集成托管 DLL 与原生运行库，Lua 脚本、语言资源、LICENSE 与 Windows libusb DLL 仍按现有发行规则外置在同一目录。
+发布目录中只集成托管 DLL 与原生运行库，Lua 脚本、语言资源、LICENSE 与 `THIRD-PARTY-NOTICES.txt` 仍按现有发行规则外置在同一目录。Windows 与 macOS 的原生 libusb 由 NuGet `LibUsbDotNet` 的 `runtimes/win-*/native/libusb-1.0.dll` 与 `runtimes/osx-*/native/libusb-1.0.dylib` 按目标 RID 提供；旧版外置的两个 libusb DLL 从未被 llcom.Arc 加载，已从仓库与发布清单中移除。
 
 ## 打包
 
 打包流程对齐旧版 llcom（`.github/workflows/build.yml`）的发布目录整理与压缩包结构：
 
 - 发布后清理输出目录根层中的 `*.xml`、`*.pdb`、`*.config`（对应旧版 `Clean build output`），不会删除外置资源目录与必需文件。
-- 外置资源保持与旧版发行规则一致：`core_script/`、`user_script_*/`、`Languages/`、`LICENSE`、`THIRD-PARTY-NOTICES.txt`、`反馈网址.txt` 与 `libusb-1.0-x64.dll` / `libusb-1.0-x86.dll`，脚本按 `REQUIRED_ASSETS` 清单逐项校验，缺任一文件即报错退出。`THIRD-PARTY-NOTICES.txt` 由脚本读取本机 NuGet 缓存 `.nuspec` 生成，包含组件名、版本、SPDX 许可、版权与项目 URL。
+- 外置资源保持与旧版发行规则一致：`core_script/`、`user_script_*/`、`Languages/`、`LICENSE`、`THIRD-PARTY-NOTICES.txt`、`反馈网址.txt` 及打包图标/元数据，脚本按 `REQUIRED_ASSETS` 清单逐项校验，缺任一文件即报错退出（不再包含旧版遗留的两个 libusb DLL）。`THIRD-PARTY-NOTICES.txt` 由脚本读取本机 NuGet 缓存 `.nuspec` 生成，包含组件名、版本、SPDX 许可、版权与项目 URL。
 - 校验通过后生成 `temp/llcom_arc.zip` 便携包（对应旧版 `temp/llcom.zip`），压缩包根目录直接是 `llcom` 可执行文件与上述外置资源，不额外嵌套 `dist/llcom/` 目录；使用独立文件名避免与旧版 ZIP 冲突。
-- 目标平台支持 `RID=linux-x64|osx-arm64|osx-x64|win-x64`（未设置时自动探测，Windows Git Bash/MSYS/Cygwin 默认 `win-x64`）；压缩包名支持 `ZIP_NAME=...` 覆盖（仅允许不含路径分隔符的简单文件名，默认 `llcom_arc.zip`），例如：
+- 目标平台支持 `RID=linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64`（未设置时按 `uname -s`/`uname -m` 自动探测，Linux 下 `aarch64|arm64` 推导 `linux-arm64`，Windows Git Bash/MSYS/Cygwin 默认 `win-x64`，`win-arm64` 需由 RID 环境变量显式指定以支持交叉发布）；压缩包名支持 `ZIP_NAME=...` 覆盖（仅允许不含路径分隔符的简单文件名，默认 `llcom_arc.zip`），例如：
 
 ```bash
-RID=linux-x64 ZIP_NAME=llcom_arc_linux_x64.zip bash scripts/publish-arc.sh
+RID=linux-arm64 ZIP_NAME=llcom_arc_linux_arm64.zip bash scripts/publish-arc.sh
 ```
 
-- 三平台产物名约定：`llcom_arc_linux_x64.zip`、`llcom_arc_osx_arm64.zip`、`llcom_arc_win_x64.zip`。Windows 可在 Git Bash 中运行 `bash scripts/publish-arc.sh`；Git Bash 下 zip 与 `python3` 可能不可用（或为 WindowsApps 占位符），因此 Windows 分支改用 `powershell -NoProfile -Command "Compress-Archive ..."` 打包，Linux/macOS 保留 zip 优先。CI 由 `.github/workflows/build-arc.yml` 按平台执行。
-- 归档视图按 RID 过滤无关平台元数据：Windows zip 不含 `llcom.desktop`、`llcom.metainfo.xml`、`icons/llcom.icns`；Linux zip/tar.gz/deb/rpm 不含 Windows `libusb-1.0-*.dll` 与 `icons/llcom.icns`；macOS zip/dmg/pkg 不含 `libusb-1.0-*.dll`、`llcom.desktop`、`llcom.metainfo.xml` 与 `icons/llcom.ico`。`dist/llcom` 仍保留完整的发布校验布局。
+- 六套 RID 产物名约定：`llcom_arc_linux_x64.*`、`llcom_arc_linux_arm64.*`、`llcom_arc_osx_arm64.*`、`llcom_arc_osx_x64.*`、`llcom_arc_win_x64.*`、`llcom_arc_win_arm64.*`。Windows 可在 Git Bash 中运行 `bash scripts/publish-arc.sh`；Git Bash 下 zip 与 `python3` 可能不可用（或为 WindowsApps 占位符），因此 Windows 分支改用 `powershell -NoProfile -Command "Compress-Archive ..."` 打包，Linux/macOS 保留 zip 优先。CI 由 `.github/workflows/build-arc.yml` 按 RID 执行。
+- 归档视图按 RID 过滤无关平台元数据：Windows zip 不含 `llcom.desktop`、`llcom.metainfo.xml`、`icons/llcom.icns` 与跨平台误带入的无扩展名可执行文件；Linux zip/tar.gz/deb/rpm 不含 Windows `llcom.exe` 与 `icons/llcom.icns`；macOS zip/dmg/pkg 不含 `llcom.desktop`、`llcom.metainfo.xml`、`icons/llcom.ico` 与 `llcom.exe`。`dist/llcom` 仍保留完整的发布校验布局。
 - `scripts/publish-arc.sh` 会显式校验发布目录不含 `settings.json*`；CI 在 `--check` 前通过 `LLCOM_PROFILE_PATH` 指向临时用户数据目录，避免运行期配置混入 zip/tar.gz/deb/rpm/dmg/pkg。
-- CI（`.github/workflows/build-arc.yml`）按平台执行发布与 Artifacts 上传，产物名沿用旧版 `llcom_x64` 的 `llcom_arc_x64` 约定并附加平台后缀；打 tag 时汇总各平台生成的 zip（Linux 默认 `temp/llcom_arc.zip`）作为 GitHub Release 附件。构建 job 仅保留 `contents: read`，release job 单独授予 `contents: write`。
+- CI（`.github/workflows/build-arc.yml`）按 RID 矩阵执行发布、打包与 Artifacts 上传；打 tag 时汇总各 RID 的 `*.zip`、`*.tar.gz`、`*.deb`、`*.rpm`、`*.dmg`、`*.pkg`、`*.exe` 作为 GitHub Release 附件。构建 job 仅保留 `contents: read`，release job 单独授予 `contents: write`。
 - 旧版的 `changelog.html` 与 `autoUpdate.xml` 仅供 Windows WPF 自动更新使用；Arc 不自动下载安装更新包，因此不生成也不附带这两个文件，CI 也不上传旧版服务专用的 COS。
 
 自检会输出：
@@ -96,11 +96,12 @@ Lua 运行时可用性
 
 桌面入口、图标与 AppStream 元数据随发布目录与 zip 一起分发：`llcom.Arc/Assets/Packaging/llcom.desktop`、`llcom.Arc/Assets/Packaging/llcom.metainfo.xml` 与 `llcom.Arc/Assets/Packaging/icons/`（`llcom.ico`、`llcom.icns`、`llcom.png` 及 16/32/48/64/128 像素 PNG），发布目录映射为 `llcom.desktop`、`llcom.metainfo.xml` 与 `icons/...`，并由 `scripts/publish-arc.sh` 的 `REQUIRED_ASSETS` 校验。
 
-- 版本号以 `llcom.Arc/llcom.Arc.csproj` 的 `<Version>` 为单一来源（脚本支持 `VERSION` 环境变量覆盖），不在打包脚本中硬编码。
-- Linux：`scripts/package-arc-linux.sh` 产出 `temp/llcom_arc_linux_x64.tar.gz`（便携包）、`.deb` 与 `.rpm`。deb/rpm 安装到 `/usr/lib/llcom`，提供 `/usr/bin/llcom` wrapper，按 FHS 安装图标到 `usr/share/icons/hicolor` 与 desktop 到 `usr/share/applications/llcom.desktop`，运行时依赖 `dotnet-runtime-11.0` 与 `libusb-1.0-0`（deb）/ `libusb1`（rpm）；rpm 额外依赖 `hicolor-icon-theme`，且 `%files` 仅逐文件声明 `%{_datadir}/icons/hicolor/*/apps/llcom.png` 而不占用共享 `hicolor` 目录，deb 使用 `dpkg-deb --build --root-owner-group`、rpm 使用 `%defattr(-,root,root,-)` 保证包内属主为 `root:root`。
-- macOS：`scripts/package-arc-macos.sh` 产出 `temp/llcom_arc_osx_arm64.dmg`（含 `llcom.app`）与 `.pkg`（安装到 `/Applications`），使用 `llcom.icns` 作为应用图标；`Info.plist` 中 `CFBundleShortVersionString` 为 3 段 `Major.Minor.Patch`（如 `1.1.4`），`CFBundleVersion` 保留完整构建版本（如 `1.1.4.2`），`LSMinimumSystemVersion` 为 `15.0`（.NET 11 最低支持 macOS 15）；`Contents/MacOS` 放置 `libusb-1.0.0.dylib` 别名与 `libusb-1.0.dylib` 原名称；CI 校验 `plutil -lint` 与 `libusb-1.0.0.dylib` 存在。当前未做代码签名与公证，且本轮保持 `Contents/MacOS` 承载 bundle 数据资源的布局不变；后续签名/公证前需把数据资源迁移到 `Contents/Resources` 并调整 `Global.AppPath`，这是签名/公证的前置改造项。
+- 版本号以 `llcom.Arc/llcom.Arc.csproj` 的 `<Version>` 为单一来源（脚本支持 `VERSION` 环境变量覆盖），不在打包脚本中硬编码；`llcom.metainfo.xml` 的 `<release version>`、deb/rpm 版本、macOS `CFBundleVersion` 与 Windows 安装器版本均同步自该值。CI 在 `on.push.tags` 中监听 `v*` 与数字版本 tag，并在 tag 触发时校验 `GITHUB_REF_NAME`（去掉可选 `v` 前缀）与 `<Version>` 完全一致；由于 GitHub Actions 对 tag push 不评估 `paths` 过滤，新 tag 必须指向包含 Arc 源码的提交。
+- Linux：`scripts/package-arc-linux.sh` 接受 `RID=linux-x64|linux-arm64`（默认按 `uname -m` 推导），推导 `amd64`/`arm64` 用于 deb `Architecture` 与 rpm `BuildArch`，产出 `temp/llcom_arc_linux_x64.{tar.gz,deb,rpm}` 或 `temp/llcom_arc_linux_arm64.{tar.gz,deb,rpm}`（便携包）；打包时同步注入 `llcom.metainfo.xml` 的 `<release version>`。deb/rpm 安装到 `/usr/lib/llcom`，提供 `/usr/bin/llcom` wrapper，按 FHS 安装图标到 `usr/share/icons/hicolor` 与 desktop 到 `usr/share/applications/llcom.desktop`，运行时依赖 `dotnet-runtime-11.0` 与 `libusb-1.0-0`（deb）/ `libusb1`（rpm）；rpm 额外依赖 `hicolor-icon-theme`，且 `%files` 仅逐文件声明 `%{_datadir}/icons/hicolor/*/apps/llcom.png` 而不占用共享 `hicolor` 目录，deb 使用 `dpkg-deb --build --root-owner-group`、rpm 使用 `%defattr(-,root,root,-)` 保证包内属主为 `root:root`。
+- macOS：`scripts/package-arc-macos.sh` 接受 `RID=osx-arm64|osx-x64`（默认按 `uname -m` 推导），产出 `temp/llcom_arc_osx_arm64.{dmg,pkg}` 或 `temp/llcom_arc_osx_x64.{dmg,pkg}`（含 `llcom.app`，`.pkg` 安装到 `/Applications`），严格按目标 RID 从 NuGet `runtimes/<RID>/native/libusb-1.0.dylib` 取对应架构原生库，使用 `llcom.icns` 作为应用图标；`Info.plist` 中 `CFBundleShortVersionString` 为 3 段 `Major.Minor.Patch`（如 `1.1.4`），`CFBundleVersion` 保留完整构建版本（如 `1.1.4.2`），`LSMinimumSystemVersion` 为 `15.0`（.NET 11 最低支持 macOS 15）；`Contents/MacOS` 放置 `libusb-1.0.0.dylib` 别名与 `libusb-1.0.dylib` 原名称；CI 校验 `plutil -lint` 与 `libusb-1.0.0.dylib` 存在。当前未做代码签名与公证，且本轮保持 `Contents/MacOS` 承载 bundle 数据资源的布局不变；后续签名/公证前需把数据资源迁移到 `Contents/Resources` 并调整 `Global.AppPath`，这是签名/公证的前置改造项。
+- Windows：`scripts/package-arc-windows.ps1` 接受 `Rid=win-x64|win-arm64`（默认 `win-x64`），基于 NSIS 3（`makensis`，缺失时自动 `choco install nsis -y`）产出 `temp/llcom_arc_win_x64.exe` / `temp/llcom_arc_win_arm64.exe`。安装器校验 `llcom.exe` 与 NuGet `runtimes/<RID>/native/libusb-1.0.dll` 的 PE 架构与目标 RID 一致，默认每用户安装到 `%LOCALAPPDATA%\Programs\llcom`，创建开始菜单与桌面快捷方式，在 HKCU「应用和功能」登记卸载入口，并把安装目录设为只读（拒绝 Users 组写入）以触发 `ProfilePath` 用户数据分流；卸载时仅清理安装目录与快捷方式，**不删除** `%LOCALAPPDATA%\llcom` 中的用户设置、日志与用户脚本。与便携 zip 的区别：zip 解压到可写目录时沿用便携语义（配置与日志写入运行目录），安装器则保证程序目录只读、用户数据集中到 `%LOCALAPPDATA%\llcom`。安装器未做代码签名。
 
-CI（`.github/workflows/build-arc.yml`）在 Linux/macOS 平台执行上述打包步骤，打 tag 时随 `*.zip`、`*.tar.gz`、`*.deb`、`*.rpm`、`*.dmg`、`*.pkg` 一并作为 GitHub Release 附件。
+CI（`.github/workflows/build-arc.yml`）在六套 RID 矩阵上执行上述打包步骤，打 tag 时随 `*.zip`、`*.tar.gz`、`*.deb`、`*.rpm`、`*.dmg`、`*.pkg`、`*.exe` 一并作为 GitHub Release 附件。
 
 ## MCP (HTTP)
 
@@ -160,7 +161,7 @@ CI（`.github/workflows/build-arc.yml`）在 Linux/macOS 平台执行上述打�
 ### 安装目录与用户数据目录
 
 - 将 `llcom_arc*.zip` 便携包解压到可写目录运行时，保持旧版行为：配置、日志与用户脚本都放在运行目录。
-- 安装到 `Program Files`、`/usr`、`/Applications` 等只读目录时，程序资源（Lua 默认脚本、语言资源、`LICENSE`、`libusb` DLL）仍从安装目录只读读取；首次启动会自动把默认脚本复制到用户可写目录，此后 `settings.json`、日志、用户脚本与单实例 `lock` 均写入用户可写目录，不依赖安装目录的写权限。
+- 安装到 `Program Files`、`/usr`、`/Applications` 等只读目录，或使用 Windows NSIS 安装器（默认 `%LOCALAPPDATA%\Programs\llcom` 且安装后设为只读）时，程序资源（Lua 默认脚本、语言资源、`LICENSE`、原生 `libusb` 库）仍从安装目录只读读取；首次启动会自动把默认脚本复制到用户可写目录，此后 `settings.json`、日志、用户脚本与单实例 `lock` 均写入用户可写目录，不依赖安装目录的写权限。
 - 用户数据目录按平台区分：
   - Windows：`%LOCALAPPDATA%\llcom`
   - Linux：`$XDG_CONFIG_HOME/llcom`（未设置时为 `~/.config/llcom`）

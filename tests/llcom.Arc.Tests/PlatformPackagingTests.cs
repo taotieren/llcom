@@ -95,11 +95,14 @@ public sealed class PlatformPackagingTests
     }
 
     [Fact]
-    public void MetainfoXml_ContainsAppIdAndVersion()
+    public void MetainfoXml_ContainsAppIdAndVersionMatchingCsproj()
     {
         var metainfo = ReadRepoFile("llcom.Arc/Assets/Packaging/llcom.metainfo.xml");
+        var csproj = ReadRepoFile("llcom.Arc/llcom.Arc.csproj");
+        var version = ExtractCsprojVersion(csproj);
 
         Assert.Contains("org.chenxuu.llcom", metainfo, StringComparison.Ordinal);
+        Assert.Contains($"<release version=\"{version}\"", metainfo, StringComparison.Ordinal);
         Assert.Contains("1.1.4.2", metainfo, StringComparison.Ordinal);
     }
 
@@ -196,8 +199,59 @@ public sealed class PlatformPackagingTests
         Assert.Contains("Contents/MacOS/libusb-1.0.dylib", script, StringComparison.Ordinal);
         Assert.Contains("plutil -lint", script, StringComparison.Ordinal);
         Assert.Contains("Global.AppPath", script, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_osx_arm64.dmg", script, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_osx_arm64.pkg", script, StringComparison.Ordinal);
+        Assert.Contains("runtimes/$RID/native/libusb-1.0.dylib", script, StringComparison.Ordinal);
+        Assert.Contains("ARTIFACT_RID=\"${RID//-/_}\"", script, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_${ARTIFACT_RID}.dmg", script, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_${ARTIFACT_RID}.pkg", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RidMatrix_IsParameterizedAcrossPublishAndPackageScripts()
+    {
+        var publish = ReadRepoFile("scripts/publish-arc.sh");
+        var linux = ReadRepoFile("scripts/package-arc-linux.sh");
+        var macos = ReadRepoFile("scripts/package-arc-macos.sh");
+
+        Assert.Contains("aarch64|arm64) RID=\"linux-arm64\" ;;", publish, StringComparison.Ordinal);
+        Assert.Contains("linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64)", publish, StringComparison.Ordinal);
+
+        Assert.Contains("linux-x64)  PKG_ARCH=\"amd64\"; FILE_ARCH=\"x64\" ;;", linux, StringComparison.Ordinal);
+        Assert.Contains("linux-arm64) PKG_ARCH=\"arm64\"; FILE_ARCH=\"arm64\" ;;", linux, StringComparison.Ordinal);
+        Assert.Contains("Architecture: $PKG_ARCH", linux, StringComparison.Ordinal);
+        Assert.Contains("BuildArch:      $PKG_ARCH", linux, StringComparison.Ordinal);
+        Assert.Contains("ARTIFACT=\"llcom_arc_linux_${FILE_ARCH}\"", linux, StringComparison.Ordinal);
+        Assert.Contains("sync_metainfo_version", linux, StringComparison.Ordinal);
+
+        Assert.Contains("osx-arm64|osx-x64) ;;", macos, StringComparison.Ordinal);
+        Assert.Contains("RID=\"${RID:-}\"", macos, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LegacyWindowsLibusbDlls_AreRemovedFromRepositoryAndPackaging()
+    {
+        var root = FindRepoRoot();
+        Assert.False(File.Exists(Path.Combine(root, "llcom.Arc/Assets/DefaultFiles/libusb-1.0-x64.dll")));
+        Assert.False(File.Exists(Path.Combine(root, "llcom.Arc/Assets/DefaultFiles/libusb-1.0-x86.dll")));
+
+        foreach (var relativePath in new[]
+                 {
+                     "scripts/publish-arc.sh",
+                     "scripts/package-arc-linux.sh",
+                     "scripts/package-arc-macos.sh",
+                     "scripts/package-arc-windows.ps1",
+                     "llcom.Arc/README.md",
+                     "tests/llcom.Arc.Tests/PublishLayoutParityTests.cs",
+                 })
+        {
+            Assert.DoesNotContain(
+                "libusb-1.0-x64.dll",
+                ReadRepoFile(relativePath),
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "libusb-1.0-x86.dll",
+                ReadRepoFile(relativePath),
+                StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -236,12 +290,13 @@ public sealed class PlatformPackagingTests
     }
 
     [Fact]
-    public void BuildWorkflow_PackagesLinuxAndMacOs_AndAttachesAllSixExtensions()
+    public void BuildWorkflow_PackagesAllPlatforms_AndAttachesAllSevenExtensions()
     {
         var workflow = ReadRepoFile(".github/workflows/build-arc.yml");
 
         Assert.Contains("scripts/package-arc-linux.sh", workflow, StringComparison.Ordinal);
         Assert.Contains("scripts/package-arc-macos.sh", workflow, StringComparison.Ordinal);
+        Assert.Contains("scripts/package-arc-windows.ps1", workflow, StringComparison.Ordinal);
         Assert.Contains("sudo apt-get update && sudo apt-get install -y libusb-1.0-0", workflow, StringComparison.Ordinal);
         Assert.Contains("plutil -lint", workflow, StringComparison.Ordinal);
         Assert.Contains("llcom.app/Contents/MacOS/libusb-1.0.0.dylib", workflow, StringComparison.Ordinal);
@@ -249,10 +304,17 @@ public sealed class PlatformPackagingTests
         var filesMarkerIndex = workflow.IndexOf("files: |", StringComparison.Ordinal);
         Assert.True(filesMarkerIndex >= 0, "Release files should use multiline 'files: |'.");
         var releaseFiles = workflow[filesMarkerIndex..];
-        foreach (var extension in new[] { "*.zip", "*.tar.gz", "*.deb", "*.rpm", "*.dmg", "*.pkg" })
+        foreach (var extension in new[] { "*.zip", "*.tar.gz", "*.deb", "*.rpm", "*.dmg", "*.pkg", "*.exe" })
         {
             Assert.Contains(extension, releaseFiles, StringComparison.Ordinal);
         }
+    }
+
+    private static string ExtractCsprojVersion(string csproj)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(csproj, @"<Version>([^<]+)</Version>");
+        Assert.True(match.Success, "csproj <Version> not found.");
+        return match.Groups[1].Value;
     }
 
     private static string ReadRepoFile(string relativePath) =>

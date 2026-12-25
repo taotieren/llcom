@@ -22,7 +22,7 @@ public sealed class PublishLayoutParityTests
         Assert.Contains("\"Languages/en-US.json\"", script, StringComparison.Ordinal);
         Assert.Contains("\"LICENSE\"", script, StringComparison.Ordinal);
         Assert.Contains("\"THIRD-PARTY-NOTICES.txt\"", script, StringComparison.Ordinal);
-        Assert.Contains("\"libusb-1.0-x64.dll\"", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("libusb-1.0-x", script, StringComparison.Ordinal);
         Assert.Contains("\"llcom.desktop\"", script, StringComparison.Ordinal);
         Assert.Contains("\"icons/llcom.ico\"", script, StringComparison.Ordinal);
         Assert.Contains("\"icons/llcom.icns\"", script, StringComparison.Ordinal);
@@ -49,10 +49,12 @@ public sealed class PublishLayoutParityTests
         var script = ReadRepoFile("scripts/publish-arc.sh");
 
         Assert.Contains("RID=\"${RID:-}\"", script, StringComparison.Ordinal);
-        Assert.Contains("Linux) RID=\"linux-x64\" ;;", script, StringComparison.Ordinal);
+        Assert.Contains("aarch64|arm64) RID=\"linux-arm64\" ;;", script, StringComparison.Ordinal);
+        Assert.Contains("*) RID=\"linux-x64\" ;;", script, StringComparison.Ordinal);
         Assert.Contains("arm64) RID=\"osx-arm64\" ;;", script, StringComparison.Ordinal);
         Assert.Contains("*) RID=\"osx-x64\" ;;", script, StringComparison.Ordinal);
         Assert.Contains("MINGW*|MSYS*|CYGWIN*) RID=\"win-x64\" ;;", script, StringComparison.Ordinal);
+        Assert.Contains("linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64)", script, StringComparison.Ordinal);
         Assert.Contains("-r \"$RID\" \\", script, StringComparison.Ordinal);
     }
 
@@ -98,7 +100,7 @@ public sealed class PublishLayoutParityTests
         Assert.Contains("*.config", readme, StringComparison.Ordinal);
         Assert.Contains("REQUIRED_ASSETS", readme, StringComparison.Ordinal);
         Assert.Contains("temp/llcom_arc.zip", readme, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_x64", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_linux_x64", readme, StringComparison.Ordinal);
         Assert.Contains("changelog.html", readme, StringComparison.Ordinal);
         Assert.Contains("autoUpdate.xml", readme, StringComparison.Ordinal);
         Assert.Contains("不自动下载安装更新包", readme, StringComparison.Ordinal);
@@ -109,11 +111,14 @@ public sealed class PublishLayoutParityTests
     {
         var readme = ReadRepoFile("llcom.Arc/README.md");
 
-        Assert.Contains("RID=linux-x64|osx-arm64|osx-x64|win-x64", readme, StringComparison.Ordinal);
+        Assert.Contains("RID=linux-x64|linux-arm64|osx-arm64|osx-x64|win-x64|win-arm64", readme, StringComparison.Ordinal);
         Assert.Contains("ZIP_NAME=...", readme, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_linux_x64.zip", readme, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_osx_arm64.zip", readme, StringComparison.Ordinal);
-        Assert.Contains("llcom_arc_win_x64.zip", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_linux_x64.*", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_linux_arm64.*", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_osx_arm64.*", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_osx_x64.*", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_win_x64.*", readme, StringComparison.Ordinal);
+        Assert.Contains("llcom_arc_win_arm64.*", readme, StringComparison.Ordinal);
         Assert.Contains("bash scripts/publish-arc.sh", readme, StringComparison.Ordinal);
         Assert.Contains("Git Bash", readme, StringComparison.Ordinal);
         Assert.Contains("build-arc.yml", readme, StringComparison.Ordinal);
