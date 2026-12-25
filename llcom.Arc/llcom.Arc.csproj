@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Llcom.Arc</RootNamespace>
+    <AssemblyName>llcom</AssemblyName>
+    <ApplicationTitle>llcom</ApplicationTitle>
+    <AssemblyTitle>能跑lua脚本的开源串口调试工具！</AssemblyTitle>
+    <Product>LLCOM</Product>
+    <Company>晨旭</Company>
+    <Description>https://github.com/chenxuuu/llcom</Description>
+    <Version>1.1.4.2</Version>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationIcon>Assets/Packaging/icons/llcom.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwAUI.Desktop.App" Version="0.3.3" />
+    <PackageReference Include="AwAUI.Arc" Version="0.3.2" />
+    <PackageReference Include="System.IO.Ports" Version="11.0.1" />
+    <PackageReference Include="NLua" Version="1.7.9" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="MQTTnet" Version="4.3.7.1207" />
+    <PackageReference Include="LibUsbDotNet" Version="3.0.102-alpha" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Assets\DefaultFiles\**\*" CopyToOutputDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" ExcludeFromSingleFile="true" />
+    <None Include="Assets\Languages\**\*" CopyToOutputDirectory="PreserveNewest" Link="Languages\%(RecursiveDir)%(Filename)%(Extension)" ExcludeFromSingleFile="true" />
+    <None Include="Assets\Packaging\llcom.desktop" CopyToOutputDirectory="PreserveNewest" Link="llcom.desktop" ExcludeFromSingleFile="true" />
+    <None Include="Assets\Packaging\llcom.metainfo.xml" CopyToOutputDirectory="PreserveNewest" Link="llcom.metainfo.xml" ExcludeFromSingleFile="true" />
+    <None Include="Assets\Packaging\icons\*" CopyToOutputDirectory="PreserveNewest" Link="icons\%(Filename)%(Extension)" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>
