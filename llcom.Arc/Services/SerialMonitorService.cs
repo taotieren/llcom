@@ -149,18 +149,23 @@ public static class SerialMonitorService
     /// </summary>
     public static string? FindNativeLibrary()
     {
-        var directories = new[]
-        {
-            AppContext.BaseDirectory,
-            Global.AppPath,
-            Path.GetDirectoryName(typeof(SerialMonitorService).Assembly.Location) ?? string.Empty,
-        };
+        // 单文件发布下程序集 Location 恒为空并触发 IL3000，统一以 AppContext.BaseDirectory
+        // 作为探测基准；Global.AppPath 与之同源，按规范化路径去重避免重复探测。
+        var directories = new[] { AppContext.BaseDirectory, Global.AppPath };
+        var probed = new HashSet<string>(
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparer.OrdinalIgnoreCase
+                : StringComparer.Ordinal);
 
         foreach (var directory in directories)
         {
             if (string.IsNullOrWhiteSpace(directory)) continue;
             try
             {
+                var normalized = Path.GetFullPath(directory).TrimEnd(
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!probed.Add(normalized)) continue;
+
                 var candidate = Path.Combine(directory, NativeLibraryName);
                 if (File.Exists(candidate)) return candidate;
             }

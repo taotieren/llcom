@@ -47,7 +47,9 @@ public sealed class McpHttpServerTests
         Assert.Equal("2025-03-26", result["protocolVersion"]?.Value<string>());
         Assert.False(result["capabilities"]?["tools"]?["listChanged"]?.Value<bool>());
         Assert.Equal("llcom", result["serverInfo"]?["name"]?.Value<string>());
-        Assert.Equal("1.1.4.2", result["serverInfo"]?["version"]?.Value<string>());
+        Assert.Equal(
+            typeof(McpProtocol).Assembly.GetName().Version?.ToString() ?? "0.0.0.0",
+            result["serverInfo"]?["version"]?.Value<string>());
     }
 
     [Fact]

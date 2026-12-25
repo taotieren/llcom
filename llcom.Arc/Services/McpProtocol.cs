@@ -1,3 +1,4 @@
+using System.Reflection;
 using Newtonsoft.Json.Linq;
 
 namespace Llcom.Arc.Services;
@@ -24,7 +25,13 @@ public static class McpProtocol
 {
     public const string ProtocolVersion = "2025-03-26";
     public const string ServerName = "llcom";
-    public const string ServerVersion = "1.1.4.2";
+
+    /// <summary>
+    /// 与 AboutPage 显示的版本同源：取执行程序集的 AssemblyVersion（由 csproj &lt;Version&gt; 生成），
+    /// 避免版本升级后 MCP initialize 返回过期版本号。
+    /// </summary>
+    public static string ServerVersion =>
+        Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0";
 
     private const int ParseError = -32700;
     private const int InvalidRequest = -32600;
