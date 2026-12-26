@@ -14,13 +14,13 @@ namespace Llcom.Arc.Tests;
 /// </summary>
 public sealed class QuickSendReceiveScriptTests : IDisposable
 {
-    private readonly string _scriptDir = Path.Combine(AppContext.BaseDirectory, QuickSendReceiveScriptService.ScriptPath);
-    private readonly List<string> _tempScripts = new();
+    private readonly TestScriptDirectory _scripts = new(QuickSendReceiveScriptService.ScriptPath);
     private readonly string _savedRecvScript = Global.setting.recvScript;
 
     public QuickSendReceiveScriptTests()
     {
-        Directory.CreateDirectory(_scriptDir);
+        // ArmQuickSend 在脚本缺失时会自动创建 default.lua，需提前记录其原始状态。
+        _scripts.Track("default.lua");
         Global.setting.recvScript = "default";
         QuickSendReceiveScriptService.UpdateBackup("default");
         QuickSendReceiveScriptService.Restore();
@@ -31,19 +31,10 @@ public sealed class QuickSendReceiveScriptTests : IDisposable
         QuickSendReceiveScriptService.Restore();
         Global.setting.recvScript = _savedRecvScript;
         LuaLoader.ClearRun();
-        foreach (var path in _tempScripts)
-        {
-            try { if (File.Exists(path)) File.Delete(path); } catch { }
-        }
+        _scripts.Dispose();
     }
 
-    private string WriteScript(string name, string content)
-    {
-        var path = Path.Combine(_scriptDir, name + ".lua");
-        if (!File.Exists(path)) _tempScripts.Add(path);
-        File.WriteAllText(path, content, new UTF8Encoding(false));
-        return path;
-    }
+    private string WriteScript(string name, string content) => _scripts.Write(name + ".lua", content);
 
     [Fact]
     public void ArmQuickSend_SwitchesReceiveScriptAndRestores()
@@ -82,8 +73,7 @@ public sealed class QuickSendReceiveScriptTests : IDisposable
     [Fact]
     public void ArmQuickSend_MissingScriptFile_FallsBackToDefaultAndClearsPath()
     {
-        var defaultPath = Path.Combine(_scriptDir, "default.lua");
-        var defaultExisted = File.Exists(defaultPath);
+        var defaultPath = Path.Combine(_scripts.DirectoryPath, "default.lua");
         var item = new ToSendData { recvScriptPath = "qs-missing-script-xyz", recvScriptPara = "PARA" };
 
         var ctx = QuickSendReceiveScriptService.ArmQuickSend(item);
@@ -93,7 +83,6 @@ public sealed class QuickSendReceiveScriptTests : IDisposable
         Assert.Equal("", item.recvScriptPath);
         Assert.Equal("default", Global.setting.recvScript);
         Assert.True(File.Exists(defaultPath));
-        if (!defaultExisted) _tempScripts.Add(defaultPath);
     }
 
     [Fact]

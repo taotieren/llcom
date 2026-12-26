@@ -119,10 +119,8 @@ public class IntegrationTests
     [Fact]
     public void ReceiveConvertService_UsesCustomScript()
     {
-        var scriptDir = Path.Combine(AppContext.BaseDirectory, "user_script_recv_convert");
-        Directory.CreateDirectory(scriptDir);
-        var scriptPath = Path.Combine(scriptDir, "test-recv-convert.lua");
-        File.WriteAllText(scriptPath, "return { 0xAA, 0xBB }");
+        using var scripts = new TestScriptDirectory("user_script_recv_convert");
+        scripts.Write("test-recv-convert.lua", "return { 0xAA, 0xBB }");
 
         try
         {
@@ -132,7 +130,6 @@ public class IntegrationTests
         finally
         {
             LuaLoader.ClearRun();
-            if (File.Exists(scriptPath)) File.Delete(scriptPath);
         }
     }
 
@@ -146,10 +143,8 @@ public class IntegrationTests
     [Fact]
     public void SendConvertService_UsesCustomScript()
     {
-        var scriptDir = Path.Combine(AppContext.BaseDirectory, "user_script_send_convert");
-        Directory.CreateDirectory(scriptDir);
-        var scriptPath = Path.Combine(scriptDir, "test-send-convert.lua");
-        File.WriteAllText(scriptPath, "return { 0xAA, 0xBB }");
+        using var scripts = new TestScriptDirectory("user_script_send_convert");
+        scripts.Write("test-send-convert.lua", "return { 0xAA, 0xBB }");
 
         try
         {
@@ -159,7 +154,6 @@ public class IntegrationTests
         finally
         {
             LuaLoader.ClearRun();
-            if (File.Exists(scriptPath)) File.Delete(scriptPath);
         }
     }
 
@@ -194,10 +188,8 @@ public class IntegrationTests
     [Fact]
     public void LuaLoader_RunDefaultSendConvertScript()
     {
-        var scriptDir = Path.Combine(AppContext.BaseDirectory, "user_script_send_convert");
-        Directory.CreateDirectory(scriptDir);
-        var scriptPath = Path.Combine(scriptDir, "test-passthrough.lua");
-        File.WriteAllText(scriptPath, "return 'lua-ok'");
+        using var scripts = new TestScriptDirectory("user_script_send_convert");
+        scripts.Write("test-passthrough.lua", "return 'lua-ok'");
 
         try
         {
@@ -208,7 +200,6 @@ public class IntegrationTests
         finally
         {
             LuaLoader.ClearRun();
-            if (File.Exists(scriptPath)) File.Delete(scriptPath);
         }
     }
 
