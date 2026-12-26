@@ -103,8 +103,16 @@ public sealed class UsbPage : Component
         }, ButtonVariant.Danger);
         disconnectButton.Disabled = !connected;
         actions.Children!.Add(disconnectButton);
-        actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcSendAction", "Send"), () =>
+        // 对齐旧 UI WinUSBPage.xaml.cs:327-335：未连接时点击发送不做任何入队/显示，
+        // 否则 UsbChannel.Send 会静默缓存到已断开的队列并伪报“USB queued N bytes”与 TX 条目。
+        var sendButton = ViewHelpers.ActionButton(ViewHelpers.L("ArcSendAction", "Send"), () =>
         {
+            if (!_usb.IsConnected)
+            {
+                DeviceState.Shared.Add(ViewHelpers.StatusText("USB send error: not connected"));
+                Invalidate();
+                return;
+            }
             try
             {
                 var data = _hex ? HexCodec.Parse(_payload) : Global.GetEncoding().GetBytes(_payload);
@@ -117,7 +125,9 @@ public sealed class UsbPage : Component
                 DeviceState.Shared.Add(ViewHelpers.StatusText($"USB send error: {ex.Message}"));
             }
             Invalidate();
-        }, ButtonVariant.Secondary));
+        }, ButtonVariant.Secondary);
+        sendButton.Disabled = !connected;
+        actions.Children!.Add(sendButton);
 
         var device = new ComboBox
         {
@@ -176,11 +186,13 @@ public sealed class UsbPage : Component
 
         var hex = new CheckBox { DefaultIsChecked = _hex };
         hex.IsCheckedChanged = value => _hex = value ?? false;
+        // 标签放进 CheckBox.Children（AwAUI 渲染为 label part），点文字即可切换开关；
+        // 标签留在外面时只有小方块可点，且复选框本身没有可读标签。
+        hex.Children = new NodeList { new Span(ViewHelpers.L("ArcHexSend", "Hex payload")) { Style = "font-size:12px;" } };
 
         var transmit = ViewHelpers.Column(8);
         ViewHelpers.AddLabeled(transmit, ViewHelpers.L("ArcPayload", "Payload"), payload);
         transmit.Children!.Add(hex);
-        ViewHelpers.AddText(transmit, ViewHelpers.L("ArcHexSend", "Hex payload"));
 
         var status = ViewHelpers.Column(4);
         status.Children!.Add(ViewHelpers.Text(ViewHelpers.StatusText(_usb.Status)));

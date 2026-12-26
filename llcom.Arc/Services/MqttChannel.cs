@@ -33,6 +33,11 @@ public sealed class MqttChannel : IDisposable
     private readonly IMqttClient _client = Factory.CreateMqttClient();
     private readonly object _subscriptionsLock = new();
     private readonly List<MqttSubscription> _subscriptions = new();
+    /// <summary>
+    /// 本次连接尝试失败产生的 Error 状态原文；用于阻止 MQTTnet 在连接失败后
+    /// 异步补发的 DisconnectedAsync 覆写具体错误原因。每次重试/成功/主动断开时复位。
+    /// </summary>
+    private string? _connectError;
 
     public static MqttChannel Shared { get; } = new();
 
@@ -58,6 +63,7 @@ public sealed class MqttChannel : IDisposable
     {
         _client.ConnectedAsync += async e =>
         {
+            Volatile.Write(ref _connectError, null);
             SetStatus("Connected");
             // 异常断线后重连成功时，按保存的订阅列表自动重订，避免断线丢订阅。
             await RestoreSubscriptionsAsync().ConfigureAwait(false);
@@ -66,7 +72,15 @@ public sealed class MqttChannel : IDisposable
 
         _client.DisconnectedAsync += e =>
         {
+            // 连接失败后 MQTTnet 会异步补发 DisconnectedAsync；若当前状态仍是本次连接
+            // 失败的错误，保留具体原因（连接被拒/证书异常/超时等），不被 "Disconnected" 覆写。
+            if (string.Equals(Volatile.Read(ref _connectError), Status, StringComparison.Ordinal))
+            {
+                Logger.ShowRawData("MQTT event: ❌ disconnected (connect error preserved)", Array.Empty<byte>(), false);
+                return Task.CompletedTask;
+            }
             // 异常断线不清空订阅，交由 ConnectedAsync 恢复；主动 DisconnectAsync 会清空。
+            Volatile.Write(ref _connectError, null);
             SetStatus("Disconnected");
             Logger.ShowRawData("MQTT event: ❌ disconnected", Array.Empty<byte>(), false);
             return Task.CompletedTask;
@@ -106,9 +120,11 @@ public sealed class MqttChannel : IDisposable
         try
         {
             if (IsConnected) return true;
+            // 新一轮连接尝试复位上一次失败错误，避免后续 DisconnectedAsync 误判为连接失败。
+            Volatile.Write(ref _connectError, null);
             SetStatus("Connecting...");
             // 让同步失败（如证书配置异常）在调用方写入 pending 状态之后再上报 Error，
-            // 避免调用方 post-action 的 "Connecting..." 覆盖错误终态（MqttPage.RunAsync 不在本白名单）。
+            // 避免调用方 post-action 的 "Connecting..." 覆盖错误终态。
             await Task.Delay(1).ConfigureAwait(false);
             var s = Global.setting;
             var builder = Factory.CreateClientOptionsBuilder()
@@ -158,6 +174,7 @@ public sealed class MqttChannel : IDisposable
 
             using var connectCts = new CancellationTokenSource(ConnectTimeout);
             await _client.ConnectAsync(builder.Build(), connectCts.Token).ConfigureAwait(false);
+            Volatile.Write(ref _connectError, null);
             // ConnectedAsync 已触发自动重订；若重订失败则保留 Error，不用 Connected 覆盖。
             if (!Status.StartsWith("Error:", StringComparison.Ordinal))
                 SetStatus("Connected");
@@ -165,12 +182,16 @@ public sealed class MqttChannel : IDisposable
         }
         catch (OperationCanceledException)
         {
-            SetStatus($"Error: connect timed out after {ConnectTimeout.TotalSeconds:F0}s");
+            var error = $"Error: connect timed out after {ConnectTimeout.TotalSeconds:F0}s";
+            Volatile.Write(ref _connectError, error);
+            SetStatus(error);
             return false;
         }
         catch (Exception ex)
         {
-            SetStatus($"Error: {ex.Message}");
+            var error = $"Error: {ex.Message}";
+            Volatile.Write(ref _connectError, error);
+            SetStatus(error);
             return false;
         }
     }
@@ -179,6 +200,7 @@ public sealed class MqttChannel : IDisposable
     {
         try
         {
+            Volatile.Write(ref _connectError, null);
             if (IsConnected) await _client.DisconnectAsync();
             SetStatus("Disconnected");
         }

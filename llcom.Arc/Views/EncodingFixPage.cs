@@ -181,38 +181,9 @@ public sealed class EncodingFixPage : Component
     private void CopyResult(string value)
     {
         if (string.IsNullOrEmpty(value)) return;
-
-        bool supported;
-        try
-        {
-            supported = Platform.Clipboard.IsSupported;
-        }
-        catch (Exception)
-        {
-            supported = false;
-        }
-
-        if (!supported)
-        {
-            ShowClipboardFallback(value);
-            return;
-        }
-
-        try
-        {
-            _ = Platform.Clipboard.SetTextAsync(value).ContinueWith(task =>
-            {
-                if (!task.IsFaulted && task.Result)
-                    DeviceState.Shared.Add(ViewHelpers.StatusText("Copied"));
-                else
-                    ShowClipboardFallback(value);
-            }, TaskScheduler.Default);
-        }
-        catch (Exception ex)
-        {
-            ShowClipboardFallback(value);
-            DeviceState.Shared.Add(ViewHelpers.StatusText($"Copy failed: {ex.Message}"));
-        }
+        // 与 ConvertPage 共用剪贴板降级：IsSupported + SetTextAsync 结果校验，
+        // 取消/故障/返回 false 时都落到只读 Output 并提示手动复制，避免静默失败。
+        ClipboardCopyHelper.CopyResult(Platform, value, ShowClipboardFallback);
     }
 
     /// <summary>

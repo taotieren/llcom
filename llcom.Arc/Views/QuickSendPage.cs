@@ -174,6 +174,9 @@ public sealed class QuickSendPage : Component
             item.hex = value ?? false;
             Global.setting.Save();
         };
+        // 标签放进 CheckBox.Children（AwAUI 渲染为 label part），点 "Hex" 文字与点小方块等价；
+        // 标签留在外面时只有小方块可点，点文字不会切换开关。
+        hex.Children = new NodeList { new Span(ViewHelpers.L("ArcHexSend", "Hex")) { Style = "font-size:12px;" } };
 
         var send = ViewHelpers.IconButton(
             ViewHelpers.L("ArcSendAction", "Send"),
@@ -190,7 +193,6 @@ public sealed class QuickSendPage : Component
         header.Children!.Add(down);
         header.Children!.Add(delete);
         header.Children!.Add(hex);
-        header.Children!.Add(new Span(ViewHelpers.L("ArcHexSend", "Hex")));
         header.Style = "flex-wrap:wrap;";
 
         var wrapper = ViewHelpers.Column(4);

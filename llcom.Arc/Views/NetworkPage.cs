@@ -446,7 +446,8 @@ public sealed class NetworkPage : Component
 
     private static void SaveListenIp(string ip)
     {
-        try { File.WriteAllText(ListenIpPath, ip); } catch { }
+        try { File.WriteAllText(ListenIpPath, ip); }
+        catch (Exception ex) { DeviceState.Shared.Add($"Listen IP save failed: {ex.Message}"); }
     }
 
     /// <summary>严格校验监听 IP：仅允许合法 IPv4/IPv6 字面量或通配地址（0.0.0.0 / ::）。</summary>
@@ -565,7 +566,28 @@ public sealed class NetworkPage : Component
                 status = ViewHelpers.StatusText("UDP has no remote target yet");
                 return false;
             }
-            channel.Send(data, remote);
+            // NetworkChannel.Send 把传输层异常转成 StatusChanged("Error: ...") 而不抛出；
+            // 仅捕获本次发送期间产生的 Error 状态，避免把静默失败误报为 "Sent N bytes" 并回显假发送日志。
+            string? sendError = null;
+            EventHandler<string> onSendStatus = (_, text) =>
+            {
+                if (text.StartsWith("Error:", StringComparison.Ordinal))
+                    sendError = text;
+            };
+            channel.StatusChanged += onSendStatus;
+            try
+            {
+                channel.Send(data, remote);
+            }
+            finally
+            {
+                channel.StatusChanged -= onSendStatus;
+            }
+            if (sendError is not null)
+            {
+                status = ViewHelpers.StatusText(sendError);
+                return false;
+            }
             ShowTraffic(SendTitle(channel.Kind), data, true);
             status = string.Format(ViewHelpers.L("ArcStatusSentBytes", "Sent {0} bytes"), data.Length);
             return true;

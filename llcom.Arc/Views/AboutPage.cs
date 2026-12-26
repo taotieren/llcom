@@ -77,10 +77,10 @@ public sealed class AboutPage : Component
             Global.setting.Save();
             Invalidate();
         };
-        var autoUpdateRow = ViewHelpers.Row(8);
-        autoUpdateRow.Children!.Add(autoUpdate);
-        autoUpdateRow.Children!.Add(new Span(ViewHelpers.L("AboutAutoUpdate", "Auto update")));
-        info.Children!.Add(autoUpdateRow);
+        // 标签放进 CheckBox.Children（AwAUI 渲染为 label part），点文字与点小方块等价；
+        // 标签留在外面时只有小方块可点，点文字不会切换开关。
+        autoUpdate.Children = new NodeList { new Span(ViewHelpers.L("AboutAutoUpdate", "Auto update")) };
+        info.Children!.Add(autoUpdate);
 
         var checkButton = ViewHelpers.ActionButton(
             ViewHelpers.L("AboutCheckUpdate", "Check for updates"),

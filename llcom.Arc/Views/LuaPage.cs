@@ -180,8 +180,9 @@ public sealed class LuaPage : Component
             }, ButtonVariant.Danger));
         actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcSave", "Save"), () =>
         {
-            SaveEditor();
-            _status = ViewHelpers.StatusText($"Saved: {_script}");
+            // 只有真正写盘成功（或无需写盘）才报告已保存；冲突/读写失败保留 SaveEditor 的具体错误状态。
+            if (SaveEditor())
+                _status = ViewHelpers.StatusText($"Saved: {_script}");
             Invalidate();
         }, ButtonVariant.Secondary));
         actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcSaveAs", "Save as"), SaveAsScript, ButtonVariant.Secondary));
@@ -194,8 +195,19 @@ public sealed class LuaPage : Component
         actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("LuaOpenFolder", "Open script folder"), () =>
         {
             var dir = Path.Combine(Global.ProfilePath, "user_script_run");
-            Directory.CreateDirectory(dir);
-            _ = PlatformOpenService.RevealFolderAsync(dir);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                // RevealFolderAsync 自身会在目录缺失或平台打开失败时写入 DeviceState（本页运行时区可见）。
+                _ = PlatformOpenService.RevealFolderAsync(dir);
+            }
+            catch (Exception ex)
+            {
+                var message = ViewHelpers.StatusText($"Open script folder failed: {ex.Message}");
+                _status = message;
+                DeviceState.Shared.Add(message);
+                Invalidate();
+            }
         }, ButtonVariant.Ghost));
         actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("LuaApiReference", "API reference"), () =>
         {
@@ -307,8 +319,12 @@ public sealed class LuaPage : Component
     private void ExecuteCommand()
     {
         if (string.IsNullOrWhiteSpace(_command)) return;
+        // LuaRunEnv.RunCommand 在未运行时会直接丢弃命令；不要谎报 "Command sent"。
+        var running = LuaRunEnv.isRunning;
         LuaRunEnv.RunCommand(_command);
-        _status = ViewHelpers.StatusText("Command sent");
+        _status = ViewHelpers.StatusText(running
+            ? "Command sent"
+            : "Script is not running; command not executed");
         Invalidate();
     }
 
@@ -380,13 +396,14 @@ public sealed class LuaPage : Component
         }
     }
 
-    private void SaveEditor()
+    /// <summary>返回是否成功落盘（或无需写盘）；冲突、读失败与写失败均返回 false 并保留具体错误状态。</summary>
+    private bool SaveEditor()
     {
         // 读取失败时禁止写盘，避免覆盖无法读取的原脚本。
-        if (_editorReadFailed) return;
+        if (_editorReadFailed) return false;
         var dirty = !string.Equals(_savedText, _editorText, StringComparison.Ordinal);
         // 内置示例尚未落盘时也走一次复查，确保首次运行/关闭时用户脚本目录有该文件。
-        if (!dirty && !_pendingAssetWrite) return;
+        if (!dirty && !_pendingAssetWrite) return true;
         try
         {
             var dir = Path.Combine(Global.ProfilePath, "user_script_run");
@@ -407,7 +424,7 @@ public sealed class LuaPage : Component
                         _editorLoaded = true;
                         _pendingAssetWrite = false;
                         Invalidate();
-                        return;
+                        return true;
                     }
                     // 存在未保存编辑：保留内存内容并提示冲突，可另存为新脚本，绝不静默覆盖或丢弃。
                     if (_conflictMtime != currentMtime)
@@ -418,13 +435,13 @@ public sealed class LuaPage : Component
                         DeviceState.Shared.Add(ViewHelpers.StatusText(message));
                         Invalidate();
                     }
-                    return;
+                    return false;
                 }
-                if (_conflictMtime != DateTime.MinValue) return;
+                if (_conflictMtime != DateTime.MinValue) return false;
                 if (!dirty)
                 {
                     _pendingAssetWrite = false;
-                    return;
+                    return true;
                 }
             }
             File.WriteAllText(path, _editorText);
@@ -432,17 +449,27 @@ public sealed class LuaPage : Component
             _editorMtime = File.GetLastWriteTimeUtc(path);
             _pendingAssetWrite = false;
             _conflictMtime = DateTime.MinValue;
+            return true;
         }
         catch (Exception ex)
         {
-            DeviceState.Shared.Add(ViewHelpers.StatusText($"Save script failed: {ex.Message}"));
+            var message = ViewHelpers.StatusText($"Save script failed: {ex.Message}");
+            _status = message;
+            DeviceState.Shared.Add(message);
+            if (_mounted) Invalidate();
+            return false;
         }
     }
 
     /// <summary>把当前内存中的编辑内容另存为新脚本，用于外部冲突时保留未保存编辑。</summary>
     private void SaveAsScript()
     {
-        if (_editorReadFailed) return;
+        if (_editorReadFailed)
+        {
+            _status = ViewHelpers.StatusText("Save script failed: current script could not be read");
+            Invalidate();
+            return;
+        }
         var name = _newScriptName.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -478,7 +505,9 @@ public sealed class LuaPage : Component
         catch (Exception ex)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch { }
-            DeviceState.Shared.Add(ViewHelpers.StatusText($"Save script failed: {ex.Message}"));
+            var message = ViewHelpers.StatusText($"Save script failed: {ex.Message}");
+            _status = message;
+            DeviceState.Shared.Add(message);
         }
         Invalidate();
     }

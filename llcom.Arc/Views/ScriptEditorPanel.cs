@@ -133,7 +133,10 @@ public sealed class ScriptEditorPanel : Component
         testHex.Children = new NodeList { new Span(ViewHelpers.L("ArcHex", "HEX")) };
 
         var actions = ViewHelpers.Row(6);
-        actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcSave", "Save"), () => Save(), ButtonVariant.Primary));
+        actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcSave", "Save"), () =>
+        {
+            if (!Save()) Invalidate();
+        }, ButtonVariant.Primary));
         actions.Children!.Add(testInput);
         actions.Children!.Add(testHex);
         actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("SettingLuaTestScript", "Test script"), Test, ButtonVariant.Secondary));
@@ -206,7 +209,13 @@ public sealed class ScriptEditorPanel : Component
             _editorMtime = mtime;
             Llcom.Arc.LuaEnv.LuaLoader.ClearRun();
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // 外部修改重载失败必须可见，避免静默吞掉异常后界面长期停留在旧内容。
+            DeviceState.Shared.Add(string.Format(
+                ViewHelpers.L("ArcStatusReloadScriptFailed", "Reload script failed: {0}"),
+                $"{_script} ({ex.Message})"));
+        }
     }
 
     private bool Save(bool notify = true)
@@ -291,7 +300,18 @@ public sealed class ScriptEditorPanel : Component
     private void OpenFolder()
     {
         var dir = ScriptCatalog.DirectoryFor(_kind);
-        Directory.CreateDirectory(dir);
+        try
+        {
+            Directory.CreateDirectory(dir);
+        }
+        catch (Exception ex)
+        {
+            DeviceState.Shared.Add(string.Format(
+                ViewHelpers.L("ArcStatusOpenScriptFolderFailed", "Open script folder failed: {0}"),
+                $"{dir} ({ex.Message})"));
+            return;
+        }
+        // RevealFolderAsync 会 await 平台结果并在失败时写入可复制目录路径与排障提示。
         _ = PlatformOpenService.RevealFolderAsync(dir);
     }
 }

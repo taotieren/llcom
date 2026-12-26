@@ -226,10 +226,13 @@ public sealed class SerialMonitorPage : Component
         var pathRow = ViewHelpers.Row(8);
         pathRow.Children!.Add(ViewHelpers.Text(
             $"{ViewHelpers.L("ArcPtyBridgeSlavePath", "PTY slave path: ")}{status.SlavePath ?? ""}"));
-        pathRow.Children!.Add(ViewHelpers.ActionButton(
+        // 没有可用 slave 路径时不留可点却无行为的按钮。
+        var copy = ViewHelpers.ActionButton(
             ViewHelpers.L("ArcPtyBridgeCopyPath", "Copy path"),
             () => CopySlavePath(status.SlavePath),
-            ButtonVariant.Ghost));
+            ButtonVariant.Ghost);
+        copy.Disabled = string.IsNullOrWhiteSpace(status.SlavePath);
+        pathRow.Children!.Add(copy);
         pathRow.Style = "flex-wrap:wrap;";
         body.Children!.Add(pathRow);
 

@@ -30,6 +30,9 @@ public sealed class OnlineScriptsPage : Component
     private bool _downloadVisible;
     private string _downloadName = "";
     private string _downloadNotice = "";
+    // 外部 URL 打开失败等页面级反馈：PlatformOpenService 只写 DeviceState，本页不渲染通用状态条，
+    // 因此需要把失败结果显式呈现给当前页面，避免静默失败。
+    private string _notice = "";
 
     protected override void OnMount()
     {
@@ -48,6 +51,10 @@ public sealed class OnlineScriptsPage : Component
     private void StartLoad()
     {
         CancelInFlightLoad();
+        // 对齐旧 UI OnlineScriptsPage.xaml.cs:56-59 RefreshList：刷新开始即清空旧列表，
+        // 避免加载期间仍展示并可点击过期脚本卡片。
+        _scripts.Clear();
+        _notice = "";
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         _ = LoadAsync(_loadGuard.Generation, cts);
@@ -99,6 +106,13 @@ public sealed class OnlineScriptsPage : Component
 
         var body = ViewHelpers.Column(10);
         body.Children!.Add(actions);
+        if (!string.IsNullOrWhiteSpace(_notice))
+            body.Children!.Add(BuildNotice(_notice));
+        if (!_loadGuard.IsLoading && _scripts.Count > 0 && !string.IsNullOrWhiteSpace(_status))
+            body.Children!.Add(new Span(ViewHelpers.StatusText(_status))
+            {
+                Style = "font-size:12px; color:var(--arc-text-secondary);",
+            });
         if (_loadGuard.IsLoading)
         {
             var loading = ViewHelpers.Column(4);
@@ -238,17 +252,21 @@ public sealed class OnlineScriptsPage : Component
             body.Children!.Add(downloadActions);
         }
 
+        if (!string.IsNullOrWhiteSpace(_notice))
+            body.Children!.Add(BuildNotice(_notice));
         if (!string.IsNullOrWhiteSpace(_downloadNotice))
-            body.Children!.Add(new Span(_downloadNotice)
-            {
-                Style = "font-size:12px; color:var(--arc-warning);",
-            });
+            body.Children!.Add(BuildNotice(_downloadNotice));
 
         return ViewHelpers.Section(
             script.Name,
             ViewHelpers.L("OnlineScriptDetails", "Online script details"),
             body, ArcIcons.FileCode);
     }
+
+    private static Span BuildNotice(string text) => new(text)
+    {
+        Style = "font-size:12px; color:var(--arc-warning);",
+    };
 
     private static Span WrapText(string text) => new(text)
     {
@@ -261,6 +279,7 @@ public sealed class OnlineScriptsPage : Component
         _isInList = false;
         _downloadVisible = false;
         _downloadNotice = "";
+        _notice = "";
         Invalidate();
     }
 
@@ -269,6 +288,7 @@ public sealed class OnlineScriptsPage : Component
         _isInList = true;
         _downloadVisible = false;
         _downloadNotice = "";
+        _notice = "";
         Invalidate();
     }
 
@@ -302,10 +322,19 @@ public sealed class OnlineScriptsPage : Component
         Invalidate();
     }
 
-    private void OpenUrl(string? url)
+    private async void OpenUrl(string? url)
     {
         if (!PlatformOpenService.IsSafeHttpUrl(url, out var safeUrl)) return;
-        _ = PlatformOpenService.OpenUrlAsync(safeUrl);
+        var opened = await PlatformOpenService.OpenUrlAsync(safeUrl);
+        if (opened) return;
+        // 本页没有通用状态条，把平台打开失败直接呈现在列表/详情页，避免静默失败。
+        _notice = string.Format(
+            ViewHelpers.L("ArcStatusOpenUrlFailed", "Open URL failed: {0}"),
+            PlatformOpenService.BuildFailureDetail(safeUrl!, null));
+        if (!IsMounted) return;
+        var dispatcher = Root?.Platform.Backend?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess()) Invalidate();
+        else dispatcher.Post(Invalidate);
     }
 
     private async Task LoadAsync(int generation, CancellationTokenSource cts)

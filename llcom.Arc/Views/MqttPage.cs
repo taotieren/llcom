@@ -11,6 +11,10 @@ public sealed class MqttPage : Component
 {
     private readonly MqttChannel _mqtt = MqttChannel.Shared;
     private string _status = "";
+    // 页面本地校验/等待提示：Build() 每次都会从 _mqtt.Status 刷新，
+    // 若直接写 _status 会被下一次重建覆盖，导致错误与等待提示完全不可见。
+    private string? _localStatus;
+    private int _statusGeneration;
     private int _subscribeQos;
     private int _publishQos;
 
@@ -31,7 +35,7 @@ public sealed class MqttPage : Component
     protected override Node Build()
     {
         var setting = Global.setting;
-        _status = _mqtt.Status;
+        _status = _localStatus ?? _mqtt.Status;
         // 对齐旧 UI MqttTestPage.xaml:107：连接时禁用连接参数，避免运行中改 broker/TLS 配置。
         var locked = _mqtt.IsConnected;
 
@@ -65,14 +69,38 @@ public sealed class MqttPage : Component
 
         var actions = ViewHelpers.Row();
         actions.Style = "flex-wrap:wrap;";
-        actions.Children!.Add(Action(ViewHelpers.L("ArcConnect", "Connect"), () => RunAsync(_mqtt.ConnectAsync, ViewHelpers.StatusText("Connecting...")), ButtonVariant.Primary));
-        actions.Children!.Add(Action(ViewHelpers.L("ArcDisconnect", "Disconnect"), () => RunAsync(_mqtt.DisconnectAsync, ViewHelpers.StatusText("Disconnecting...")), ButtonVariant.Danger));
+        actions.Children!.Add(Action(ViewHelpers.L("ArcConnect", "Connect"), () =>
+        {
+            if (_mqtt.IsConnected)
+            {
+                SetLocalStatus(ViewHelpers.StatusText(_mqtt.Status));
+                return;
+            }
+            RunAsync(_mqtt.ConnectAsync, ViewHelpers.StatusText("Connecting..."), surfaceFailure: true);
+        }, ButtonVariant.Primary));
+        actions.Children!.Add(Action(ViewHelpers.L("ArcDisconnect", "Disconnect"), () =>
+        {
+            if (!_mqtt.IsConnected)
+            {
+                SetLocalStatus(ViewHelpers.StatusText(_mqtt.Status));
+                return;
+            }
+            RunAsync(async () =>
+            {
+                await _mqtt.DisconnectAsync();
+                return true;
+            }, ViewHelpers.StatusText("Disconnecting..."));
+        }, ButtonVariant.Danger));
         actions.Children!.Add(Action(ViewHelpers.L("ArcSubscribe", "Subscribe"), () =>
         {
             if (string.IsNullOrWhiteSpace(setting.mqttSubscribeTopic))
             {
-                _status = ViewHelpers.StatusText("No subscribe topic");
-                Invalidate();
+                SetLocalStatus(ViewHelpers.StatusText("No subscribe topic"));
+                return;
+            }
+            if (!_mqtt.IsConnected)
+            {
+                SetLocalStatus(ViewHelpers.StatusText("Error: MQTT is not connected"));
                 return;
             }
             RunAsync(() => _mqtt.SubscribeAsync(setting.mqttSubscribeTopic, _subscribeQos), ViewHelpers.StatusText("Subscribing..."));
@@ -81,21 +109,28 @@ public sealed class MqttPage : Component
         {
             if (string.IsNullOrWhiteSpace(setting.mqttPublishTopic))
             {
-                _status = ViewHelpers.StatusText("No publish topic");
-                Invalidate();
+                SetLocalStatus(ViewHelpers.StatusText("No publish topic"));
                 return;
             }
+            byte[] bytes;
             try
             {
-                var bytes = setting.mqttHex ? HexCodec.Parse(setting.dataToSend) : Global.GetEncoding().GetBytes(setting.dataToSend);
-                _ = _mqtt.PublishAsync(setting.mqttPublishTopic, bytes, _publishQos);
-                _status = ViewHelpers.StatusText("Publishing...");
+                bytes = setting.mqttHex
+                    ? HexCodec.Parse(setting.dataToSend)
+                    : Global.GetEncoding().GetBytes(setting.dataToSend);
             }
             catch (Exception ex)
             {
-                _status = ViewHelpers.StatusText($"Error: {ex.Message}");
+                SetLocalStatus(ViewHelpers.StatusText($"Error: {ex.Message}"));
+                return;
             }
-            Invalidate();
+            if (!_mqtt.IsConnected)
+            {
+                SetLocalStatus(ViewHelpers.StatusText("Error: MQTT is not connected"));
+                return;
+            }
+            RunAsync(() => _mqtt.PublishAsync(setting.mqttPublishTopic, bytes, _publishQos),
+                ViewHelpers.StatusText("Publishing..."));
         }, ButtonVariant.Secondary));
 
         var broker = ViewHelpers.Column(8);
@@ -198,7 +233,16 @@ public sealed class MqttPage : Component
                 row.Children!.Add(topicText);
                 row.Children!.Add(Action(
                     ViewHelpers.L("ArcUnsubscribe", "Unsubscribe"),
-                    () => RunAsync(() => _mqtt.UnsubscribeAsync(subscription.Topic), ViewHelpers.StatusText("Unsubscribing...")),
+                    () =>
+                    {
+                        if (!_mqtt.IsConnected)
+                        {
+                            SetLocalStatus(ViewHelpers.StatusText("Error: MQTT is not connected"));
+                            return;
+                        }
+                        RunAsync(() => _mqtt.UnsubscribeAsync(subscription.Topic),
+                            ViewHelpers.StatusText("Unsubscribing..."));
+                    },
                     ButtonVariant.Ghost));
                 subscriptions.Children!.Add(row);
             }
@@ -294,7 +338,7 @@ public sealed class MqttPage : Component
         {
             changed(text);
             Global.setting.Save();
-            _status = "";
+            _localStatus = null;
         };
         return box;
     }
@@ -302,20 +346,67 @@ public sealed class MqttPage : Component
     private AwA.Arc.Button Action(string text, Action onClick, ButtonVariant variant) =>
         ViewHelpers.ActionButton(text, onClick, variant);
 
-    private void OnMqttStatusChanged(object? sender, string status) =>
+    private void OnMqttStatusChanged(object? sender, string status)
+    {
+        // 通道真实状态优先于本地暂存提示，避免旧等待/校验文案盖住最终连接结果。
+        Interlocked.Increment(ref _statusGeneration);
+        _localStatus = null;
         OnMqttChanged(sender, EventArgs.Empty);
+    }
 
-    private void OnMqttChanged(object? sender, EventArgs e)
+    private void OnMqttChanged(object? sender, EventArgs e) => RefreshUi();
+
+    private void RefreshUi()
     {
         var dispatcher = Root?.Platform.Backend?.Dispatcher;
         if (dispatcher is null || dispatcher.CheckAccess()) Invalidate();
         else dispatcher.Post(Invalidate);
     }
 
-    private void RunAsync(Func<Task> action, string pendingStatus)
+    private void SetLocalStatus(string status)
     {
-        _ = action();
-        _status = pendingStatus;
-        Invalidate();
+        Interlocked.Increment(ref _statusGeneration);
+        _localStatus = status;
+        RefreshUi();
+    }
+
+    private void RunAsync(Func<Task<bool>> action, string pendingStatus, bool surfaceFailure = false)
+    {
+        SetLocalStatus(pendingStatus);
+        var generation = Volatile.Read(ref _statusGeneration);
+        _ = RunAndClearPendingAsync(action, generation, surfaceFailure);
+    }
+
+    private async Task RunAndClearPendingAsync(Func<Task<bool>> action, int generation, bool surfaceFailure)
+    {
+        try
+        {
+            var succeeded = await action();
+            // 未连接等场景会直接返回 false 且不触发 StatusChanged，
+            // 必须清除等待文案并回落到 _mqtt.Status，避免界面永久停在 "Connecting..."。
+            if (Volatile.Read(ref _statusGeneration) == generation)
+            {
+                if (!succeeded && surfaceFailure)
+                {
+                    // 连接失败终态以通道的 Error 详情为准；若通道未给出 Error，则补一个可见错误，
+                    // 避免状态区停留在 "Connecting..." 或空白。
+                    var channelStatus = _mqtt.Status;
+                    SetLocalStatus(ViewHelpers.StatusText(
+                        channelStatus.StartsWith("Error:", StringComparison.Ordinal)
+                            ? channelStatus
+                            : "Error: MQTT connect failed"));
+                }
+                else
+                {
+                    _localStatus = null;
+                    RefreshUi();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (Volatile.Read(ref _statusGeneration) == generation)
+                SetLocalStatus(ViewHelpers.StatusText($"Error: {ex.Message}"));
+        }
     }
 }

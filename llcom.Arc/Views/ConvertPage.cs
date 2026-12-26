@@ -142,8 +142,8 @@ public sealed class ConvertPage : Component
 }
 
 /// <summary>
-/// 与 EncodingFixPage.CopyResult 一致的剪贴板降级模式：先检查 IsSupported，再检查异步
-/// SetTextAsync 的返回值；失败时把结果交给调用方放入只读 Output 并提示手动复制，避免恒显 "Copied"。
+/// ConvertPage 与 EncodingFixPage 共用的剪贴板降级模式：先检查 IsSupported，再检查异步
+/// SetTextAsync 的返回值；失败（包括取消/故障）时把结果交给调用方放入只读 Output 并提示手动复制，避免恒显 "Copied"。
 /// </summary>
 internal static class ClipboardCopyHelper
 {

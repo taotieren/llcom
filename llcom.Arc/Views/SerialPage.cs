@@ -9,6 +9,8 @@ namespace Llcom.Arc.Views;
 
 public sealed class SerialPage : Component
 {
+    private string _result = "";
+
     protected override void OnMount()
     {
         SerialConnectionService.Shared.Changed += OnSerialChanged;
@@ -49,13 +51,22 @@ public sealed class SerialPage : Component
         var actions = ViewHelpers.Row();
         actions.Children!.Add(ViewHelpers.ActionButton(
             serial.IsOpen ? ViewHelpers.L("ArcClosePort", "Close serial port") : ViewHelpers.L("ArcOpenPort", "Open serial port"),
-            () => serial.Toggle(),
+            TogglePort,
             serial.IsOpen ? ButtonVariant.Danger : ButtonVariant.Primary));
-        actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcRefresh", "Refresh"), () => serial.RefreshPorts(), ButtonVariant.Secondary));
+        actions.Children!.Add(ViewHelpers.ActionButton(ViewHelpers.L("ArcRefresh", "Refresh"), () =>
+        {
+            _result = "";
+            serial.RefreshPorts();
+        }, ButtonVariant.Secondary));
 
         var settings = ViewHelpers.Column(8);
         ViewHelpers.AddLabeled(settings, ViewHelpers.L("ArcSerialPort", "Serial port"), port);
         settings.Children!.Add(actions);
+        if (!string.IsNullOrWhiteSpace(_result))
+            settings.Children!.Add(new Span(ViewHelpers.StatusText(_result))
+            {
+                Style = "color:var(--arc-danger);",
+            });
         settings.Children!.Add(ViewHelpers.Text(ViewHelpers.L(
             "ArcSerialMonitorHint",
             "旧版串口监听仅支持 Windows/x86 原生插件；跨平台请使用本页查看收发数据并开启自动重连。" +
@@ -76,8 +87,28 @@ public sealed class SerialPage : Component
         return ViewHelpers.Section(ViewHelpers.L("ArcSerial", "Serial"), ViewHelpers.L("ArcSerialDesc", "Port connection and traffic counters"), stack, ArcIcons.Link);
     }
 
+    /// <summary>
+    /// 打开/关闭串口并在失败时把真实错误显示在 SerialPage 本页：
+    /// SerialConnectionService 只把失败原因写入 DeviceState.Shared.Entries，
+    /// 而Entries仅由 Lua/网络/MQTT 页渲染，串口页自身此前看不到任何失败反馈。
+    /// </summary>
+    private void TogglePort()
+    {
+        var serial = SerialConnectionService.Shared;
+        var wasOpen = serial.IsOpen;
+        _result = "";
+        if (wasOpen) serial.Disconnect();
+        else serial.Connect();
+
+        if (serial.IsOpen == wasOpen)
+            _result = DeviceState.Shared.Entries.FirstOrDefault()
+                ?? ViewHelpers.L("ErrorOpenPort", "Serial port open failed!");
+        Invalidate();
+    }
+
     private void OnSerialChanged(object? sender, EventArgs e)
     {
+        if (SerialConnectionService.Shared.IsOpen) _result = "";
         var dispatcher = Root?.Platform.Backend?.Dispatcher;
         if (dispatcher is null || dispatcher.CheckAccess()) Invalidate();
         else dispatcher.Post(Invalidate);

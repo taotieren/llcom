@@ -76,12 +76,18 @@ public sealed class SettingsPage : Component
         var baud = new TextBox { Text = setting.baudRate.ToString(), Watermark = "115200" };
         baud.TextChanged = text =>
         {
-            if (!int.TryParse(text, out var value)) return;
-            // 输入过程中（如刚键入首位数字）不做热更新也不回写，避免逐字符丢焦点；
-            // 仅在取值合法且串口已打开热更新失败时回写串口实际波特率并重建。
-            if (!Uart.IsBaudRateValid(value)) return;
+            // 清空输入框以便重新键入时不报错；但非数字或越界输入必须给出可见错误并回写实际配置，
+            // 对齐旧 UI SettingWindow/Model.Settings 的错误提示与 StatusBar 自定义波特率语义，
+            // 避免输入框显示无效值而配置保持原值时用户得不到任何反馈。
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (!int.TryParse(text, out var value))
+            {
+                DeviceState.Shared.Add(ViewHelpers.L("OtherRateFail", "Invalid baud rate"));
+                baud.Text = Global.setting.baudRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return;
+            }
             // 串口已打开时立即热更新 SerialPort.BaudRate（绝不修改 PortName）；
-            // 失败时 TryApplyBaudRate 会回滚配置到串口实际波特率并给出提示。
+            // 失败时 TryApplyBaudRate 会校验范围、回滚配置到串口实际波特率并给出提示。
             string message = "";
             var ok = Edit(() => Global.uart.TryApplyBaudRate(value, out message));
             _state = CaptureState();
