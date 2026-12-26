@@ -166,6 +166,21 @@ jobs:
             echo "ERROR: pkg payload should contain llcom.app/Contents/MacOS/libusb-1.0.0.dylib" >&2
             exit 1
           fi
+          # Contents/MacOS 只放已签名代码与原生库，外置资源一律位于 Contents/Resources。
+          for RES in \
+            llcom.app/Contents/Resources/core_script/head.lua \
+            llcom.app/Contents/Resources/Languages/zh-CN.json \
+            llcom.app/Contents/Resources/THIRD-PARTY-NOTICES.txt \
+            llcom.app/Contents/Resources/llcom.icns; do
+            if ! grep -qF "$RES" <<< "$PKG_FILES"; then
+              echo "ERROR: pkg payload should contain $RES" >&2
+              exit 1
+            fi
+          done
+          if grep -qE 'llcom\.app/Contents/MacOS/(core_script|Languages|user_script_)/' <<< "$PKG_FILES"; then
+            echo "ERROR: non-code resources must stay under Contents/Resources" >&2
+            exit 1
+          fi
           PKG_UNEXPECTED="$(grep -E 'settings\.json|libusb-1\.0-.*\.dll' <<< "$PKG_FILES" || true)"
           if [[ -n "$PKG_UNEXPECTED" ]]; then
             echo "ERROR: pkg contains runtime settings or Windows DLLs" >&2
