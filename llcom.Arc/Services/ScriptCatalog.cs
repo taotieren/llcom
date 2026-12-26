@@ -16,17 +16,20 @@ public static class ScriptCatalog
 
     public static string DirectoryFor(string kind) => Path.Combine(Global.ProfilePath, kind);
 
+    /// <summary>只读默认脚本目录（macOS .app 下位于 Contents/Resources，其它平台与 AppPath 一致）。</summary>
+    public static string ResourceDirectoryFor(string kind) => Path.Combine(Global.ContentRoot, kind);
+
     private static string[] ListInternal(string dirName)
     {
-        var dir = DirectoryFor(dirName);
-        var files = Directory.Exists(dir)
-            ? Directory.GetFiles(dir, "*.lua", SearchOption.TopDirectoryOnly)
-                .Select(Path.GetFileNameWithoutExtension)
-                .Where(name => !string.IsNullOrWhiteSpace(name) && name != "default")
-                .Select(name => name!)
-                .OrderBy(name => name, StringComparer.Ordinal)
-                .ToArray()
-            : Array.Empty<string>();
+        var files = new[] { DirectoryFor(dirName), ResourceDirectoryFor(dirName) }
+            .Where(Directory.Exists)
+            .SelectMany(dir => Directory.GetFiles(dir, "*.lua", SearchOption.TopDirectoryOnly))
+            .Select(Path.GetFileNameWithoutExtension)
+            .Where(name => !string.IsNullOrWhiteSpace(name) && name != "default")
+            .Select(name => name!)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
         return new[] { "default" }.Concat(files).ToArray();
     }
 }

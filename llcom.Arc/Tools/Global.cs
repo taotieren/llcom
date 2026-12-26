@@ -40,9 +40,36 @@ public static class Global
         }
     }
 
+    /// <summary>已签名代码根目录，始终等于 AppContext.BaseDirectory；ProfilePath 与单实例锁仍基于此目录判定。</summary>
     public static string AppPath { get; } =
         (AppContext.BaseDirectory ?? Directory.GetCurrentDirectory())
         .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+    private static string _contentRoot = ResolveContentRoot(AppPath);
+
+    /// <summary>只读资源根目录：默认为 AppPath；macOS .app bundle 内指向 &lt;Bundle&gt;/Contents/Resources/。</summary>
+    public static string ContentRoot => _contentRoot;
+
+    /// <summary>
+    /// 纯路径解析：当 appPath 位于 &lt;Bundle&gt;/Contents/MacOS/ 时，将只读资源根解析为
+    /// &lt;Bundle&gt;/Contents/Resources/；其它平台与便携部署保持与 AppPath 一致。
+    /// 不写盘、不做写探针，保证便携目录与只读安装目录语义不变。
+    /// </summary>
+    public static string ResolveContentRoot(string appPath)
+    {
+        var full = Path.GetFullPath(appPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var segments = full.Split(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length >= 3
+            && string.Equals(segments[^2], "Contents", StringComparison.Ordinal)
+            && string.Equals(segments[^1], "MacOS", StringComparison.Ordinal))
+        {
+            var contents = Path.GetDirectoryName(full) ?? full;
+            return Path.GetFullPath(Path.Combine(contents, "Resources")) + Path.DirectorySeparatorChar;
+        }
+        return full + Path.DirectorySeparatorChar;
+    }
 
     // 系统安装前缀不做写探针（避免 root 或签名 .app 包内容被探测文件短暂改动）；
     // Resolve 会在 Unix root/系统前缀且未显式指定 LLCOM_PROFILE_PATH 时回退用户数据目录。
@@ -56,7 +83,7 @@ public static class Global
 
     private static Settings LoadSettings()
     {
-        ProfileInitializer.EnsureInitialized(AppPath, ProfilePath);
+        ProfileInitializer.EnsureInitialized(AppPath, ProfilePath, ContentRoot);
         return Settings.Load();
     }
 
@@ -249,8 +276,8 @@ public static class Global
     }
 
     /// <summary>
-    /// 解析 AppPath 下的资源相对路径：拒绝 ..、绝对路径、NUL 与盘符，
-    /// 并用 GetFullPath + 前缀边界校验确保解析结果位于 AppPath 内。
+    /// 解析 ContentRoot 下的只读资源相对路径：拒绝 ..、绝对路径、NUL 与盘符，
+    /// 并用 GetFullPath + 前缀边界校验确保解析结果位于 ContentRoot 内。
     /// </summary>
     private static bool TryResolveAssetPath(string? relativePath, out string fullPath)
     {
@@ -267,7 +294,7 @@ public static class Global
         var normalized = text.Replace('/', sep).Replace('\\', sep);
         if (Path.IsPathRooted(normalized)) return false;
 
-        var root = Path.GetFullPath(AppPath);
+        var root = Path.GetFullPath(ContentRoot);
         var prefix = root.EndsWith(sep) ? root : root + sep;
         var candidate = Path.GetFullPath(Path.Combine(root, normalized));
         if (!candidate.StartsWith(prefix, StringComparison.Ordinal)) return false;
@@ -283,7 +310,7 @@ public static class Global
 
     public static string? LoadLanguageFile(string languagefileName)
     {
-        var path = Path.Combine(AppPath, "Languages", $"{languagefileName}.json");
+        var path = Path.Combine(ContentRoot, "Languages", $"{languagefileName}.json");
         return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
     }
 }

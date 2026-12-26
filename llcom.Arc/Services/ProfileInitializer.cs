@@ -9,12 +9,16 @@ public static class ProfileInitializer
     private const int MaxLinkHops = 64;
     private const int MaxPathSteps = 1024;
 
-    public static void EnsureInitialized(string appPath, string profilePath)
+    /// <summary>
+    /// contentRoot 为只读默认脚本来源；缺省时回退到 appPath，保持便携目录与既有单元测试语义。
+    /// </summary>
+    public static void EnsureInitialized(string appPath, string profilePath, string? contentRoot = null)
     {
         if (string.IsNullOrWhiteSpace(appPath) || string.IsNullOrWhiteSpace(profilePath)) return;
         var app = Normalize(appPath);
         var profile = Normalize(profilePath);
         if (SamePath(app, profile)) return;
+        var resources = Normalize(string.IsNullOrWhiteSpace(contentRoot) ? appPath : contentRoot);
 
         var directories = new[]
         {
@@ -34,9 +38,9 @@ public static class ProfileInitializer
             catch (UnauthorizedAccessException) { }
         }
 
-        CopyScripts(Path.Combine(app, "core_script"), Path.Combine(profile, "core_script"), "*", overwrite: true);
+        CopyScripts(Path.Combine(resources, "core_script"), Path.Combine(profile, "core_script"), "*", overwrite: true);
         foreach (var kind in new[] { "user_script_run", "user_script_send_convert", "user_script_recv_convert" })
-            CopyScripts(Path.Combine(app, kind), Path.Combine(profile, kind), "*.lua", overwrite: false);
+            CopyScripts(Path.Combine(resources, kind), Path.Combine(profile, kind), "*.lua", overwrite: false);
     }
 
     private static void CopyScripts(string sourceDir, string targetDir, string searchPattern, bool overwrite)

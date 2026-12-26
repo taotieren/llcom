@@ -64,7 +64,8 @@ public sealed class LanguageService
     }
 
     /// <summary>
-    /// 仅读取语言资源、不写盘：优先取 AppPath 安装包文件（升级后随包更新且只读），
+    /// 仅读取语言资源、不写盘：优先取 ContentRoot 安装包只读资源（macOS .app 下位于 Contents/Resources，
+    /// 其它平台与 AppPath 一致，升级后随包更新且不写入签名封印），
     /// 安装包缺失时才回退到 ProfilePath 下的用户覆盖文件。
     /// </summary>
     private static string? ReadLanguageJson(string culture)

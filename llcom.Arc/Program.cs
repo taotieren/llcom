@@ -31,6 +31,7 @@ if (args.Contains("--check"))
 {
     Console.WriteLine(PlatformInfo.RuntimeDescription);
     Console.WriteLine(PlatformInfo.CheckDiagnostics());
+    Console.WriteLine($"ContentRoot: {Global.ContentRoot}");
     Console.WriteLine($"Serial ports: {string.Join(", ", new SerialPortCatalog().ListPorts())}");
     var luaDescription = LuaRuntimeCheck.Describe(out var luaOk);
     Console.WriteLine(luaDescription);

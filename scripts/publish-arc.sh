@@ -82,12 +82,19 @@ else
   export DOTNET_ROOT="$DOTNET_HOST_DIR"
 fi
 
+# macOS .app 签名封印要求 liblua54.dylib / libusb-1.0.dylib 作为显式 Mach-O 文件落在发布目录内；
+# 单文件自解压会把它们释放到 $HOME/.net（签名封印之外），启用 Hardened Runtime 后无法通过 library validation。
+# 因此仅 osx-* 使用非单文件发布，其它 RID 维持原有单文件策略。
+PUBLISH_PROPS=(-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true)
+case "$RID" in
+  osx-*) PUBLISH_PROPS=(-p:PublishSingleFile=false) ;;
+esac
+
 "$DOTNET_BIN" publish "$PROJECT" \
   -c Release \
   -r "$RID" \
   --self-contained false \
-  -p:PublishSingleFile=true \
-  -p:IncludeNativeLibrariesForSelfExtract=true \
+  "${PUBLISH_PROPS[@]}" \
   -p:DebugType=None \
   -p:DebugSymbols=false \
   -o "$OUT_DIR"
@@ -217,6 +224,17 @@ for REL in "${REQUIRED_ASSETS[@]}"; do
     MISSING=1
   fi
 done
+# macOS 非单文件发布必须显式输出原生 Mach-O 库，供 package-arc-macos.sh 放入 Contents/MacOS 并签名。
+case "$RID" in
+  osx-*)
+    for DYLIB in "liblua54.dylib" "libusb-1.0.dylib" "libSystem.IO.Ports.Native.dylib"; do
+      if [[ ! -f "$OUT_DIR/$DYLIB" ]]; then
+        echo "Missing required macOS native library: $DYLIB" >&2
+        MISSING=1
+      fi
+    done
+    ;;
+esac
 if (( MISSING != 0 )); then
   echo "Publish verification failed: external assets are incomplete in $OUT_DIR" >&2
   exit 1
@@ -235,10 +253,12 @@ trap 'rm -rf "$ZIP_VIEW"' EXIT
 cp -a "$OUT_DIR/." "$ZIP_VIEW/"
 case "$RID" in
   win-*)
-    rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom"
+    rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom" \
+      "$ZIP_VIEW/liblua54.dylib" "$ZIP_VIEW/libusb-1.0.dylib" "$ZIP_VIEW/libSystem.IO.Ports.Native.dylib"
     ;;
   linux-*)
-    rm -f "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom.exe"
+    rm -f "$ZIP_VIEW/icons/llcom.icns" "$ZIP_VIEW/llcom.exe" \
+      "$ZIP_VIEW/liblua54.dylib" "$ZIP_VIEW/libusb-1.0.dylib" "$ZIP_VIEW/libSystem.IO.Ports.Native.dylib"
     ;;
   osx-*)
     rm -f "$ZIP_VIEW/llcom.desktop" "$ZIP_VIEW/llcom.metainfo.xml" \

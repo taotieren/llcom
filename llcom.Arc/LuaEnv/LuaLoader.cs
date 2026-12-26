@@ -38,16 +38,26 @@ public static class LuaLoader
         catch (UnauthorizedAccessException) { }
         catch (IOException) { }
 
+        // 只读 core_script 统一从 ContentRoot 加载（macOS .app 下位于 Contents/Resources）；
+        // 用户脚本与 requires 仍在 ProfilePath（LuaApis.GetPath()）下读写。
         var rootHex = LuaApis.Utf8ToAsciiHex(LuaApis.GetPath());
+        var contentHex = LuaApis.Utf8ToAsciiHex(Global.ContentRoot);
         lua.DoString($@"
 local rootPath = '{rootHex}'
 rootPath = rootPath:gsub('[%s%p]', ''):upper()
 rootPath = rootPath:gsub('%x%x', function(c) return string.char(tonumber(c, 16)) end)
+local contentRoot = '{contentHex}'
+contentRoot = contentRoot:gsub('[%s%p]', ''):upper()
+contentRoot = contentRoot:gsub('%x%x', function(c) return string.char(tonumber(c, 16)) end)
 package.path = package.path..
+';'..contentRoot..'core_script/?.lua'..
+';'..contentRoot..'?.lua'..
 ';'..rootPath..'core_script/?.lua'..
 ';'..rootPath..'?.lua'..
 ';'..rootPath..'user_script_run/requires/?.lua'
 package.cpath = package.cpath..
+';'..contentRoot..'core_script/?.lua'..
+';'..contentRoot..'?.lua'..
 ';'..rootPath..'core_script/?.lua'..
 ';'..rootPath..'?.lua'..
 ';'..rootPath..'user_script_run/requires/?.lua'

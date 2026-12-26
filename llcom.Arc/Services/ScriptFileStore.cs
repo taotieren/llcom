@@ -22,15 +22,16 @@ public static class ScriptFileStore
         var clean = SanitizeScriptName(name)
             ?? throw new ArgumentException("Invalid script name.", nameof(name));
         var path = GetPath(kind, clean);
+        var resource = ResolvePath(Global.ContentRoot, kind, clean);
         if (string.Equals(clean, "default", StringComparison.OrdinalIgnoreCase))
         {
-            var resource = ResolvePath(Tools.Global.AppPath, kind, clean);
             if (!File.Exists(resource) && File.Exists(path)) return File.ReadAllText(path);
             return File.Exists(resource)
                 ? File.ReadAllText(resource)
                 : "-- " + clean + "\r\n";
         }
-        return File.Exists(path) ? File.ReadAllText(path) : "-- " + clean + "\r\n";
+        if (File.Exists(path)) return File.ReadAllText(path);
+        return File.Exists(resource) ? File.ReadAllText(resource) : "-- " + clean + "\r\n";
     }
 
     public static void Write(string kind, string name, string content)

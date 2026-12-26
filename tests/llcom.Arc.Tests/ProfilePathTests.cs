@@ -386,6 +386,8 @@ public sealed class ProfilePathTests
     [Fact]
     public void TryAcquireLockAt_StaleLockDeleteFailure_ReturnsFalseWithActionableError()
     {
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && ProfilePathResolver.IsRunningAsRoot())
+            return; // root 忽略 Unix 目录写权限位，无法用只读目录构造删除失败
         var dir = NewTempDir("stale-lock");
         var lockPath = Path.Combine(dir, "lock");
         File.WriteAllText(lockPath, "999999"); // 不存在的 PID，判定为陈旧 lock
